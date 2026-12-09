@@ -1,0 +1,16 @@
+# Documents indexés dans Qdrant. Ajouter une entrée par document, puis relancer :
+#   python -m app.rag.ingest_docs
+# chunking : par_case (Appendice 2 : un passage par case, case 18 par indicateur)
+#            fenetre  (tout autre document : fenêtres de texte avec recouvrement)
+- id: doc4444_app2
+  file: data/raw/doc4444_appendice2.pdf
+  title: "Doc 4444 — PANS-ATM, Appendice 2 : Plan de vol"
+  edition: "2016-11-10"
+  chunking: par_case
+
+# Exemples à activer quand les documents seront disponibles :
+# - id: aip_asecna_enr
+#   file: data/raw/aip_asecna_enr.pdf
+#   title: "AIP ASECNA — ENR"
+#   edition: "AIRAC 2612"
+#   chunking: fenetre

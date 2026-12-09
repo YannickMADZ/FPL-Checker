@@ -1,0 +1,6 @@
+# Modèles locaux du RAG : bge-m3 (embedding dense + sparse) et bge-reranker-v2-m3.
+# Lourd (PyTorch, ~2 Go) : n'installer que si RAG_ENABLED=true.
+# Pour une installation CPU uniquement, installer d'abord torch depuis
+# https://download.pytorch.org/whl/cpu
+FlagEmbedding>=1.3
+torch>=2.2

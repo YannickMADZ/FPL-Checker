@@ -1,0 +1,123 @@
+"""Cycle de vie complet via l'API : rien ne bloque, l'agent approuve en dernier."""
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+
+# Vol demain à 13h00 UTC : les contrôles temporels (DOF/) sont satisfaits
+TOMORROW = (datetime.now(timezone.utc) + timedelta(days=1)).strftime("%y%m%d")
+MSG = ("(FPL-TNALT-VG\n-C208/M-SDGLORY/E\n-FCBS1300\n-N0160VFR DCT\n-FCBD0030 FCBB\n"
+       f"-PBN/C2 DOF/{TOMORROW} REG/TNALT OPR/JETSTREAM AVIATION CONGO)")
+
+
+@pytest.fixture()
+def client(reference_db):
+    from app.api.main import app
+    with TestClient(app) as c:
+        yield c
+
+
+def _submit(client, msg=MSG):
+    fp = client.post("/fpl-message/parse", json={"message": msg}).json()
+    return client.post("/flight-plans", json={"operator": "op1", "flight_plan": fp}).json()
+
+
+def test_plan_with_errors_still_reaches_agent(client):
+    p = _submit(client)
+    assert p["status"] == "soumis_agent" and p["open_findings"] == 1
+    assert p["message"].startswith("(FPL-TNALT-VG")
+    assert any(x["id"] == p["id"] for x in client.get("/agent/queue").json())
+
+
+def test_accept_amendment_rechecks_then_approve(client):
+    p = _submit(client)
+    fk = p["findings"][0]["id"]
+    p = client.post(f"/flight-plans/{p['id']}/findings/{fk}/decision",
+                    json={"agent": "ag1", "decision": "accepte", "option_index": 0}).json()
+    assert p["run"] == 2 and p["open_findings"] == 0 and "-C208/L-" in p["message"]
+    p = client.post(f"/flight-plans/{p['id']}/approve", json={"agent": "ag1"}).json()
+    assert p["status"] == "approuve" and p["message_version"] == "definitif"
+
+
+def test_approve_requires_reason_for_kept_deviations(client):
+    p = _submit(client, MSG.replace("C208/M", "E75B/M"))
+    r = client.post(f"/flight-plans/{p['id']}/approve", json={"agent": "ag1"})
+    assert r.status_code == 409
+    p = client.post(f"/flight-plans/{p['id']}/approve",
+                    json={"agent": "ag1", "reason": "Type confirmé par l'exploitant"}).json()
+    assert p["status"] == "approuve" and p["findings"][0]["status"] == "conserve"
+    cands = client.get("/ref/candidates").json()
+    assert any(c["value"] == "E75B" and c["kind"] == "type" for c in cands)
+
+
+def test_reject_needs_reason_and_keeps_deviation(client):
+    p = _submit(client)
+    fk = p["findings"][0]["id"]
+    url = f"/flight-plans/{p['id']}/findings/{fk}/decision"
+    assert client.post(url, json={"agent": "ag1", "decision": "rejete"}).status_code == 409
+    p = client.post(url, json={"agent": "ag1", "decision": "rejete", "reason": "Vérifié"}).json()
+    assert p["open_findings"] == 0 and p["findings"][0]["status"] == "conserve"
+
+
+def test_modify_value_by_agent(client):
+    p = _submit(client, MSG.replace("FCBD0030", "ABCD0030"))
+    f = next(x for x in p["findings"] if x["code"] == "AERODROME_INCONNU")
+    p = client.post(f"/flight-plans/{p['id']}/findings/{f['id']}/decision",
+                    json={"agent": "ag1", "decision": "modifie", "value": "FCBD"}).json()
+    assert "-FCBD0030" in p["message"]
+
+
+def test_return_and_resubmit(client):
+    p = _submit(client)
+    pid = p["id"]
+    assert client.post(f"/flight-plans/{pid}/return", json={"agent": "ag1"}).status_code == 409
+    p = client.post(f"/flight-plans/{pid}/return", json={"agent": "ag1", "reason": "Sillage à corriger"}).json()
+    assert p["status"] == "renvoye"
+    fp = p["flight_plan"]
+    fp["case9"]["wake_category"] = "L"
+    p = client.put(f"/flight-plans/{pid}", json={"operator": "op1", "flight_plan": fp}).json()
+    assert p["status"] == "soumis_agent" and p["open_findings"] == 0
+
+
+def test_validate_endpoint_never_blocks(client):
+    r = client.post("/flight-plans/validate", json={"case7": {"aircraft_id": "??"}})
+    assert r.status_code == 200 and r.json()["counts"]["erreurs"] > 0
+
+
+def test_rules_overview(client):
+    _submit(client)  # C208/M -> SILLAGE_INCOHERENT
+    rules = client.get("/rules").json()
+    assert len(rules) >= 40
+    assert {r["nature"] for r in rules} == {"omission", "syntaxe", "reglementaire", "referentiel",
+                                            "coherence", "temporel"}
+    assert {r["severity"] for r in rules} == {"bloquant", "erreur", "avertissement", "a_verifier"}
+    sillage = next(r for r in rules if r["code"] == "SILLAGE_INCOHERENT")
+    assert sillage["plans_affected"] >= 1 and sillage["amendment"]
+    s = client.get("/rules/settings").json()
+    assert {a["icao_code"] for a in s["closed_aerodromes"]} == {"FCBI", "FCBG"}
+    assert any(t["designator"] == "BE20" for t in s["multi_wake_types"])
+
+
+def test_blocking_error_prevents_approval_until_corrected(client):
+    p = _submit(client, MSG.replace("-PBN/C2 ", "-STS/STATE PBN/C2 ").replace("TNALT-VG", "CONGO01-IG")
+                .replace("C208/M", "C208/L"))
+    blocking = [f for f in p["findings"] if f["severity"] == "bloquant"]
+    assert p["status"] == "soumis_agent" and [f["code"] for f in blocking] == ["STS_HEAD_MANQUANT"]
+    pid, fk = p["id"], blocking[0]["id"]
+    # ni conservation avec motif, ni approbation
+    assert client.post(f"/flight-plans/{pid}/findings/{fk}/decision",
+                       json={"agent": "ag1", "decision": "rejete", "reason": "x"}).status_code == 409
+    assert client.post(f"/flight-plans/{pid}/approve", json={"agent": "ag1", "reason": "x"}).status_code == 409
+    # correction acceptée -> approbation possible
+    p = client.post(f"/flight-plans/{pid}/findings/{fk}/decision",
+                    json={"agent": "ag1", "decision": "accepte", "option_index": 0}).json()
+    assert p["blocking_findings"] == 0 and "STS/HEAD STATE" in p["message"]
+    kept_reason = {"agent": "ag1", "reason": "Écarts non bloquants vérifiés"}
+    assert client.post(f"/flight-plans/{pid}/approve", json=kept_reason).json()["status"] == "approuve"
+
+
+def test_reception_time_is_recorded_and_used(client):
+    yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%y%m%d")
+    p = _submit(client, MSG.replace(f"DOF/{TOMORROW}", f"DOF/{yesterday}"))
+    assert p["received_at"] is not None
+    assert any(f["code"] == "DOF_DELAI_INSUFFISANT" and f["severity"] == "bloquant" for f in p["findings"])

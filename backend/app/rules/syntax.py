@@ -1,0 +1,215 @@
+"""Omissions, syntaxe et valeurs autorisées des cases 7 à 16 (Doc 4444, Appendice 2).
+
+Une case vide relève de la règle d'omission (bloquante) ; les règles de format ne
+s'appliquent qu'aux valeurs renseignées, pour ne jamais signaler deux fois la même chose.
+"""
+from __future__ import annotations
+
+import re
+from datetime import datetime
+
+from ..schema import FlightPlan
+from .base import rule
+from .helpers import DURATION, HHMM, ICAO, agent, ch, correction, finding, opt
+
+SPEED = re.compile(r"^(K\d{4}|N\d{4}|M\d{3})$")
+LEVEL = re.compile(r"^(F\d{3}|S\d{4}|A\d{3}|M\d{4}|VFR)$")
+
+# Appendice 2, case 10 (p. APP 2-6 à 2-8). P4–P9 sont réservés aux RCP : non utilisables.
+CODES_10A = {"A", "B", "C", "D", "E1", "E2", "E3", "F", "G", "H", "I", "J1", "J2", "J3", "J4", "J5", "J6",
+             "J7", "K", "L", "M1", "M2", "M3", "O", "P1", "P2", "P3", "R", "T", "U", "V", "W", "X", "Y", "Z"}
+CODES_10B = {"A", "C", "E", "H", "I", "L", "P", "S", "X", "B1", "B2", "U1", "U2", "V1", "V2", "D1", "G1"}
+_TOKEN = re.compile(r"[A-Z]\d?")
+
+# Champs obligatoires (cahier des charges §4.1) : (chemin, case, libellé)
+MANDATORY = [
+    ("case7.aircraft_id", "7", "Identification de l'aéronef"),
+    ("case8.flight_rules", "8", "Règles de vol"),
+    ("case8.flight_type", "8", "Type de vol"),
+    ("case9.aircraft_type", "9", "Type d'aéronef"),
+    ("case9.wake_category", "9", "Catégorie de turbulence de sillage"),
+    ("case10.equipment", "10a", "Équipement COM/NAV/approche (10a)"),
+    ("case10.surveillance", "10b", "Équipement de surveillance (10b)"),
+    ("case13.departure", "13", "Aérodrome de départ"),
+    ("case13.eobt", "13", "Heure estimée de départ (EOBT)"),
+    ("case15.speed", "15", "Vitesse de croisière"),
+    ("case15.level", "15", "Niveau de croisière"),
+    ("case15.route", "15", "Route"),
+    ("case16.destination", "16", "Aérodrome de destination"),
+    ("case16.total_eet", "16", "Durée totale estimée"),
+]
+
+
+def _get(fp: FlightPlan, path: str) -> str:
+    case, attr = path.split(".")
+    return str(getattr(getattr(fp, case), attr) or "").strip()
+
+
+@rule
+def omissions(fp: FlightPlan, repo, ctx=None):
+    out = []
+    for path, case, label in MANDATORY:
+        if _get(fp, path):
+            continue
+        # « FCOD 0040 FCBB » : la durée existe mais mal placée -> erreur de format, pas d'omission
+        if path == "case16.total_eet" and fp.case16.alternates and DURATION.match(fp.case16.alternates[0]):
+            continue
+        out.append(finding("CASE_OBLIGATOIRE_VIDE", path, "", f"Case {case} : {label} non renseigné(e)",
+                           agent(path, f"Saisir : {label.lower()}."), case=case))
+    return out
+
+
+@rule
+def case7(fp: FlightPlan, repo, ctx=None):
+    v = fp.case7.aircraft_id
+    if not v or re.fullmatch(r"[A-Z0-9]{2,7}", v):
+        return []
+    fixed = re.sub(r"[^A-Z0-9]", "", v.upper())
+    am = correction(f"Écrire {fixed}", ch("case7.aircraft_id", fixed)) \
+        if fixed != v and re.fullmatch(r"[A-Z0-9]{2,7}", fixed) else \
+        agent("case7.aircraft_id", "Saisir l'indicatif de l'exploitant + n° de vol, ou l'immatriculation.")
+    return [finding("FORMAT_CASE7", "case7.aircraft_id", v, f"'{v}' : 2 à 7 caractères A–Z, 0–9", am)]
+
+
+@rule
+def case8(fp: FlightPlan, repo, ctx=None):
+    out = []
+    r, t = fp.case8.flight_rules, fp.case8.flight_type
+    if r and r not in ("I", "V", "Y", "Z"):
+        out.append(finding("FORMAT_CASE8", "case8.flight_rules", r, f"Règles de vol '{r}' : I, V, Y ou Z attendu",
+                           agent("case8.flight_rules", "Choisir I, V, Y ou Z.")))
+    if t and t not in ("S", "N", "G", "M", "X"):
+        out.append(finding("FORMAT_CASE8", "case8.flight_type", t, f"Type de vol '{t}' : S, N, G, M ou X attendu",
+                           agent("case8.flight_type", "Choisir S, N, G, M ou X.")))
+    return out
+
+
+@rule
+def case9(fp: FlightPlan, repo, ctx=None):
+    out, c9 = [], fp.case9
+    if c9.aircraft_type and not re.fullmatch(r"[A-Z0-9]{2,4}", c9.aircraft_type):
+        out.append(finding("FORMAT_CASE9", "case9.aircraft_type", c9.aircraft_type,
+                           f"Type '{c9.aircraft_type}' : 2 à 4 caractères ou ZZZZ",
+                           agent("case9.aircraft_type", "Saisir l'indicatif Doc 8643, ou ZZZZ + TYP/.")))
+    if c9.wake_category and c9.wake_category not in ("L", "M", "H", "J"):
+        t = repo.aircraft_types.get(c9.aircraft_type)
+        from .helpers import candidates
+        options = [opt(f"Sillage {w}", ch("case9.wake_category", w)) for w in (t.wake_categories if t else ())]
+        out.append(finding("FORMAT_CASE9", "case9.wake_category", c9.wake_category,
+                           f"Catégorie de sillage '{c9.wake_category}' : L, M, H ou J attendu",
+                           candidates(options, "case9.wake_category", "Choisir L, M, H ou J.")))
+    if c9.number is not None and not 1 <= c9.number <= 99:
+        out.append(finding("FORMAT_CASE9", "case9.number", c9.number, "Nombre d'aéronefs : 1 à 99",
+                           agent("case9.number", "Saisir le nombre d'aéronefs du vol.")))
+    return out
+
+
+def _codes(value: str, allowed: set[str], max_len: int | None = None):
+    """Renvoie (codes non autorisés, problème de forme) pour une case 10a ou 10b."""
+    if value == "N":
+        return [], None
+    tokens = _TOKEN.findall(value)
+    leftover = _TOKEN.sub("", value)
+    bad = [t for t in tokens if t not in allowed]
+    problem = None
+    if leftover:
+        problem = f"caractères non reconnus « {leftover} »"
+    elif "N" in tokens:
+        problem = "N (aucun équipement) ne se combine pas avec d'autres codes"
+    elif max_len and len(value) > max_len:
+        problem = f"{len(value)} caractères (maximum {max_len})"
+    return bad, problem
+
+
+@rule
+def case10a(fp: FlightPlan, repo, ctx=None):
+    v = fp.case10.equipment
+    if not v:
+        return []
+    bad, problem = _codes(v, CODES_10A | {"S", "N"})
+    if not bad and not problem:
+        return []
+    parts = ([f"code(s) non autorisé(s) : {', '.join(bad)}"] if bad else []) + ([problem] if problem else [])
+    fixed = "".join(t for t in _TOKEN.findall(v) if t in CODES_10A | {"S"})
+    options = [opt(f"Retirer {', '.join(bad)} → {fixed}", ch("case10.equipment", fixed))] if bad and fixed else []
+    return [finding("CODES_10A_INVALIDES", "case10.equipment", v, f"Case 10a « {v} » : " + " ; ".join(parts),
+                    agent("case10.equipment", "Codes autorisés : voir Appendice 2, case 10.", options))]
+
+
+@rule
+def case10b(fp: FlightPlan, repo, ctx=None):
+    v = fp.case10.surveillance
+    if not v:
+        return []
+    bad, problem = _codes(v, CODES_10B | {"N"}, max_len=20)
+    if not bad and not problem:
+        return []
+    parts = ([f"code(s) non autorisé(s) : {', '.join(bad)}"] if bad else []) + ([problem] if problem else [])
+    fixed = "".join(t for t in _TOKEN.findall(v) if t in CODES_10B)
+    options = [opt(f"Retirer {', '.join(bad)} → {fixed}", ch("case10.surveillance", fixed))] if bad and fixed else []
+    return [finding("CODES_10B_INVALIDES", "case10.surveillance", v, f"Case 10b « {v} » : " + " ; ".join(parts),
+                    agent("case10.surveillance", "Codes autorisés : voir Appendice 2, case 10.", options))]
+
+
+@rule
+def case13(fp: FlightPlan, repo, ctx=None):
+    out, c13 = [], fp.case13
+    if c13.departure and not (ICAO.match(c13.departure) or c13.departure == "AFIL"):
+        out.append(finding("FORMAT_CASE13", "case13.departure", c13.departure,
+                           f"Départ '{c13.departure}' : indicateur OACI à 4 lettres attendu",
+                           agent("case13.departure", "Saisir l'indicateur OACI, ou ZZZZ + DEP/.")))
+    if c13.eobt and not HHMM.match(c13.eobt):
+        fixed = re.sub(r"\D", "", c13.eobt)
+        am = correction(f"Écrire {fixed}", ch("case13.eobt", fixed)) if fixed != c13.eobt and HHMM.match(fixed) \
+            else agent("case13.eobt", "Saisir l'heure HHMM (UTC).")
+        out.append(finding("FORMAT_CASE13", "case13.eobt", c13.eobt, f"Heure '{c13.eobt}' : HHMM attendu (0000–2359)", am))
+    return out
+
+
+@rule
+def case15(fp: FlightPlan, repo, ctx=None):
+    out, c15 = [], fp.case15
+    if c15.speed and not SPEED.match(c15.speed):
+        out.append(finding("FORMAT_CASE15", "case15.speed", c15.speed, f"Vitesse '{c15.speed}' mal formée",
+                           agent("case15.speed", "Ex. N0450, K0830 ou M082.")))
+    if c15.level and not LEVEL.match(c15.level):
+        out.append(finding("FORMAT_CASE15", "case15.level", c15.level, f"Niveau '{c15.level}' mal formé",
+                           agent("case15.level", "Ex. F350, A045 ou VFR.")))
+    return out
+
+
+@rule
+def case16(fp: FlightPlan, repo, ctx=None):
+    c16 = fp.case16
+    raw = " ".join([f"{c16.destination}{c16.total_eet}", *c16.alternates])
+    if not c16.destination:
+        return []  # omission
+    misplaced = not c16.total_eet and c16.alternates and DURATION.match(c16.alternates[0])
+    ok = ICAO.match(c16.destination) and (DURATION.match(c16.total_eet) or not c16.total_eet) \
+        and len(c16.alternates) <= 2 and all(ICAO.match(a) for a in c16.alternates)
+    if ok and not misplaced:
+        return []
+    # Cas du journal : « FCOD 0040 FCBB » -> la durée a été séparée de la destination
+    alts = list(c16.alternates)
+    if not c16.total_eet and alts and DURATION.match(alts[0]):
+        fixed = {"destination": c16.destination, "total_eet": alts[0], "alternates": alts[1:]}
+        fixed_txt = " ".join([f"{c16.destination}{alts[0]}", *alts[1:]])
+        am = correction(f"Écrire {fixed_txt}", ch("case16", fixed))
+    else:
+        am = agent("case16", "Destination AAAA, durée HHMM accolée, puis 0 à 2 dégagements AAAA.")
+    return [finding("FORMAT_CASE16", "case16", raw, f"'{raw}' ne respecte pas AAAAHHMM [ALTN] [ALTN2]", am)]
+
+
+@rule
+def dof(fp: FlightPlan, repo, ctx=None):
+    v = fp.case18.get("DOF")
+    if v is None:
+        return []
+    try:
+        datetime.strptime(v, "%y%m%d")
+        if len(v) == 6:
+            return []
+    except ValueError:
+        pass
+    return [finding("FORMAT_DOF", "case18.DOF", v, f"DOF/{v} : date AAMMJJ attendue",
+                    agent("case18.DOF", "Saisir la date du vol AAMMJJ, ex. 260801."))]

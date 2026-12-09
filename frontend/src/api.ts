@@ -1,0 +1,62 @@
+import type {
+  RuleSettings, RuleSummary,
+  Aerodrome, AircraftType, FlightPlan, Operator, PlanSummary, PlanView, ValidationResult,
+} from "./types";
+
+// En local et en Docker : "/api" (redirigé vers l'API par Vite ou nginx).
+// Sur Render (frontend et API séparés) : VITE_API_URL=https://<api>.onrender.com, fixé au build.
+const BASE = ((import.meta.env.VITE_API_URL as string | undefined) || "/api").replace(/\/$/, "");
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const r = await fetch(BASE + path, {
+    headers: { "Content-Type": "application/json" },
+    ...init,
+  });
+  if (!r.ok) {
+    let detail = r.statusText;
+    try { detail = (await r.json()).detail ?? detail; } catch { /* corps non JSON */ }
+    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+  }
+  return r.json() as Promise<T>;
+}
+
+const post = <T>(path: string, body: unknown) =>
+  call<T>(path, { method: "POST", body: JSON.stringify(body) });
+
+/** Retire les dégagements vides et les indicateurs de case 18 sans valeur. */
+export function cleanPlan(fp: FlightPlan): FlightPlan {
+  return {
+    ...fp,
+    case16: { ...fp.case16, alternates: fp.case16.alternates.map((a) => a.trim()).filter(Boolean) },
+    case18: { items: fp.case18.items.filter((it) => it.indicator.trim() && it.value.trim()) },
+  };
+}
+
+export const api = {
+  validate: (fp: FlightPlan) => post<ValidationResult>("/flight-plans/validate", cleanPlan(fp)),
+  parse: (message: string) => post<FlightPlan>("/fpl-message/parse", { message }),
+  submit: (operator: string, fp: FlightPlan) =>
+    post<PlanView>("/flight-plans", { operator, flight_plan: cleanPlan(fp) }),
+  resubmit: (id: string, operator: string, fp: FlightPlan) =>
+    call<PlanView>(`/flight-plans/${id}`, {
+      method: "PUT", body: JSON.stringify({ operator, flight_plan: cleanPlan(fp) }),
+    }),
+  plan: (id: string) => call<PlanView>(`/flight-plans/${id}`),
+  plans: (status?: string) => call<PlanSummary[]>(`/flight-plans${status ? `?status=${status}` : ""}`),
+  queue: () => call<PlanSummary[]>("/agent/queue"),
+  decide: (id: string, findingId: string, body: {
+    agent: string; decision: "accepte" | "modifie" | "rejete";
+    option_index?: number; value?: unknown; reason?: string;
+  }) => post<PlanView>(`/flight-plans/${id}/findings/${findingId}/decision`, body),
+  approve: (id: string, agent: string, reason?: string) =>
+    post<PlanView>(`/flight-plans/${id}/approve`, { agent, reason }),
+  returnPlan: (id: string, agent: string, reason: string) =>
+    post<PlanView>(`/flight-plans/${id}/return`, { agent, reason }),
+  aerodromes: (q: string) => call<Aerodrome[]>(`/ref/aerodromes?q=${encodeURIComponent(q)}`),
+  types: (q: string) => call<AircraftType[]>(`/ref/aircraft-types?q=${encodeURIComponent(q)}`),
+  operators: (q: string) => call<Operator[]>(`/ref/operators?q=${encodeURIComponent(q)}`),
+  rules: () => call<RuleSummary[]>("/rules"),
+  firs: () => call<string[]>("/ref/firs"),
+  ruleSettings: () => call<RuleSettings>("/rules/settings"),
+  help: (caseNo: string) => call<{ case: string; passages: { section: string; page: number; text: string; title: string }[]; rules: { code: string; explanation: string; source: string }[] }>(`/help/${caseNo}`),
+};

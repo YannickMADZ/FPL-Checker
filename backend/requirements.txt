@@ -1,0 +1,15 @@
+# API, moteur de règles, référentiels
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic>=2.7
+pydantic-settings>=2.3
+sqlalchemy>=2.0
+psycopg[binary]>=3.1
+duckdb>=1.0
+pandas>=2.2
+openpyxl>=3.1
+pymupdf>=1.24
+pyyaml>=6.0
+# RAG : client Qdrant et Claude (les modèles locaux sont dans requirements-rag.txt)
+qdrant-client>=1.12
+anthropic>=0.40

@@ -1,0 +1,96 @@
+# FPL Checker — pile complète
+#   docker compose up -d --build                      # postgres, qdrant, api, frontend
+#   docker compose --profile tools run --rm ref-ingest  # recharger les référentiels OACI
+#   docker compose --profile tools run --rm rag-ingest  # (ré)indexer les documents dans Qdrant
+# Application : http://localhost:8080   API : http://localhost:8000/docs
+
+x-api-image: &api-build
+  context: ./backend
+  args:
+    INSTALL_RAG: ${INSTALL_RAG:-false}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fpl}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Définir POSTGRES_PASSWORD dans .env}
+      POSTGRES_DB: ${POSTGRES_DB:-fpl}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  qdrant:
+    image: qdrant/qdrant:${QDRANT_VERSION:-v1.20.3}
+    restart: unless-stopped
+    ports:
+      - "6333:6333"
+    volumes:
+      - qdrant_storage:/qdrant/storage
+
+  api:
+    build: *api-build
+    image: fpl-checker-api
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-fpl}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-fpl}
+      QDRANT_URL: http://qdrant:6333
+      REFERENCE_DB: /app/var/reference.duckdb
+      CORS_ORIGINS: http://localhost:8080
+    volumes:
+      - appvar:/app/var          # référentiels (DuckDB) + cache des modèles Hugging Face
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+
+  frontend:
+    build: ./frontend
+    image: fpl-checker-frontend
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
+
+  # --- outils ponctuels (profil "tools") ------------------------------------------------
+  ref-ingest:
+    profiles: ["tools"]
+    image: fpl-checker-api
+    build: *api-build
+    env_file: .env
+    environment:
+      REFERENCE_DB: /app/var/reference.duckdb
+    volumes:
+      - appvar:/app/var
+      - ./backend/data:/app/data:ro   # fichiers OACI et compléments à jour
+    entrypoint: ["python", "-m", "app.reference.ingest"]
+
+  rag-ingest:
+    profiles: ["tools"]
+    image: fpl-checker-api
+    build: *api-build
+    env_file: .env
+    environment:
+      QDRANT_URL: http://qdrant:6333
+    volumes:
+      - appvar:/app/var
+      - ./backend/data:/app/data:ro
+      - ./backend/app/rag/docs.yaml:/app/app/rag/docs.yaml:ro
+    entrypoint: ["python", "-m", "app.rag.ingest_docs"]
+    depends_on:
+      - qdrant
+
+volumes:
+  pgdata:
+  qdrant_storage:
+  appvar:
