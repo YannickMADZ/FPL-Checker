@@ -6,8 +6,10 @@ brouillon -> soumis_agent -> approuve
                  renvoye
 
 Aucune erreur n'empêche la SOUMISSION : le plan est toujours transmis à l'agent AIM, dernier
-approbateur. Les erreurs BLOQUANTES empêchent seulement l'APPROBATION tant qu'elles ne sont pas
-corrigées ; les autres peuvent être conservées par l'agent AIM avec un motif.
+approbateur. Une anomalie BLOQUANTE suspend l'APPROBATION jusqu'à sa correction ou son ARBITRAGE
+DOCUMENTÉ (motif + pièce justificative) ; les autres peuvent être conservées avec un motif.
+Les valeurs originales saisies sont conservées (original_payload) : aucune correction automatique.
+Le STATUT DU CONTRÔLE (résultat des règles) ne se confond pas avec la DÉCISION (statut du plan).
 """
 from __future__ import annotations
 
@@ -62,6 +64,16 @@ def _sync_columns(rec: FlightPlanRecord, fp: FlightPlan) -> None:
     rec.filed_at = fp.filing.filed_at
 
 
+def control_status(findings) -> str:
+    """Résultat du contrôle automatique, distinct de la décision de l'agent AIM."""
+    sev = {f.severity if hasattr(f, "severity") else f["severity"] for f in findings}
+    for s, label in (("bloquant", "anomalies_bloquantes"), ("erreur", "erreurs"),
+                     ("avertissement", "avertissements"), ("a_verifier", "a_verifier")):
+        if s in sev:
+            return label
+    return "aucune_anomalie"
+
+
 def _process(session: Session, rec: FlightPlanRecord) -> None:
     """Rejoue toutes les règles, enregistre les erreurs et le message FPL traité."""
     fp = FlightPlan.model_validate(rec.payload)
@@ -83,7 +95,7 @@ def kept_keys(session: Session, plan_id: str) -> dict[str, AmendmentDecision]:
     """Écarts conservés (amendement rejeté avec motif) : ils restent valables tant que la
     même règle signale la même valeur sur le même champ."""
     rows = session.scalars(select(AmendmentDecision).where(AmendmentDecision.flight_plan_id == plan_id,
-                                                           AmendmentDecision.decision == "rejete"))
+                                                           AmendmentDecision.decision.in_(("rejete", "arbitre"))))
     return {r.finding_key: r for r in rows}
 
 
@@ -98,8 +110,10 @@ def open_findings(session: Session, rec: FlightPlanRecord) -> list[FindingRecord
 
 
 def blocking_findings(session: Session, rec: FlightPlanRecord) -> list[FindingRecord]:
-    """Erreurs bloquantes du dernier contrôle : elles empêchent l'approbation."""
-    return [f for f in current_findings(session, rec) if f.severity == "bloquant"]
+    """Anomalies bloquantes du dernier contrôle, ni corrigées ni arbitrées : elles suspendent l'approbation."""
+    kept = kept_keys(session, rec.id)
+    return [f for f in current_findings(session, rec)
+            if f.severity == "bloquant" and not (f.finding_key in kept and kept[f.finding_key].decision == "arbitre")]
 
 
 def latest_message(session: Session, plan_id: str) -> FplMessageRecord | None:
@@ -112,6 +126,7 @@ def submit(session: Session, fp: FlightPlan, operator: str) -> FlightPlanRecord:
     rec = FlightPlanRecord(created_by=operator, payload={}, aircraft_id="", departure="", destination="",
                            received_at=utcnow())   # réception : horodatage automatique UTC
     _sync_columns(rec, fp.sorted_case18())
+    rec.original_payload = fp.model_dump(mode="json")   # valeurs saisies, jamais modifiées ensuite
     session.add(rec)
     session.flush()
     _process(session, rec)
@@ -125,6 +140,7 @@ def resubmit(session: Session, plan_id: str, fp: FlightPlan, operator: str) -> F
         raise WorkflowError(f"Le plan est « {rec.status} » : seul un plan renvoyé peut être resoumis")
     rec.received_at = utcnow()   # nouvelle réception après renvoi
     _sync_columns(rec, fp.sorted_case18())
+    rec.original_payload = fp.model_dump(mode="json")
     _process(session, rec)
     session.commit()
     return rec
@@ -137,9 +153,12 @@ def _require_pending(rec: FlightPlanRecord) -> None:
 
 
 def decide_amendment(session: Session, plan_id: str, finding_key: str, decision: str, agent: str,
-                     option_index: int | None = None, value=None, reason: str | None = None) -> FlightPlanRecord:
-    """accepte (option proposée), modifie (valeur saisie) ou rejete (écart conservé, motif obligatoire).
-    Après une modification du plan, toutes les règles sont rejouées."""
+                     option_index: int | None = None, value=None, reason: str | None = None,
+                     reference: str | None = None) -> FlightPlanRecord:
+    """accepte (option proposée), modifie (valeur saisie), rejete (écart non bloquant conservé, motif
+    obligatoire) ou arbitre (anomalie bloquante levée : motif ET pièce justificative obligatoires).
+    Aucune correction n'est appliquée sans cette décision explicite ; après une modification du plan,
+    toutes les règles sont rejouées."""
     rec = _get(session, plan_id)
     _require_pending(rec)
     f = next((x for x in current_findings(session, rec) if x.finding_key == finding_key), None)
@@ -157,16 +176,22 @@ def decide_amendment(session: Session, plan_id: str, finding_key: str, decision:
         changes = [Change(path=path, value=value)]
     elif decision == "rejete":
         if f.severity == "bloquant":
-            raise WorkflowError("Erreur bloquante : elle doit être corrigée, elle ne peut pas être conservée")
+            raise WorkflowError("Anomalie bloquante : la corriger, ou l'arbitrer avec un motif et une pièce "
+                                "justificative (décision « arbitre »)")
         if not (reason or "").strip():
             raise WorkflowError("Un motif est obligatoire pour conserver un écart")
+    elif decision == "arbitre":
+        if f.severity != "bloquant":
+            raise WorkflowError("L'arbitrage documenté est réservé aux anomalies bloquantes")
+        if not (reason or "").strip() or not (reference or "").strip():
+            raise WorkflowError("Arbitrage documenté : motif et pièce justificative (référence) obligatoires")
     else:
-        raise WorkflowError("decision doit valoir accepte, modifie ou rejete")
+        raise WorkflowError("decision doit valoir accepte, modifie, rejete ou arbitre")
 
     session.add(AmendmentDecision(flight_plan_id=rec.id, run=rec.run, finding_key=finding_key,
                                   rule_code=f.rule_code, decision=decision,
                                   changes=[c.model_dump() for c in changes] or None,
-                                  reason=reason, decided_by=agent))
+                                  reason=reason, reference=reference, decided_by=agent))
     if changes:
         fp = apply_changes(FlightPlan.model_validate(rec.payload), changes)
         _sync_columns(rec, fp)
@@ -182,7 +207,8 @@ def approve(session: Session, plan_id: str, agent: str, reason: str | None = Non
     blocking = blocking_findings(session, rec)
     if blocking:
         codes = ", ".join(sorted({f.rule_code for f in blocking}))
-        raise WorkflowError(f"Approbation impossible : {len(blocking)} erreur(s) bloquante(s) à corriger ({codes})")
+        raise WorkflowError(f"Approbation suspendue : {len(blocking)} anomalie(s) bloquante(s) à corriger ou à "
+                            f"arbitrer ({codes})")
     remaining = open_findings(session, rec)
     if remaining and not (reason or "").strip():
         codes = ", ".join(sorted({f.rule_code for f in remaining}))

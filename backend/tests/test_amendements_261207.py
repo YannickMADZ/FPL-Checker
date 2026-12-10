@@ -87,11 +87,11 @@ def test_pbn_max_eight_descriptors(repo):
     assert "PBN_CODE_INVALIDE" not in by_code(plan(c18="PBN/A1B1B2B3B4B5C1C2 DOF/260801"), repo)
 
 
-def test_sts_unknown_reason_moves_to_rmk(repo):
+def test_sts_unknown_reason_is_never_moved_to_rmk(repo):
+    # Amendement 09/12/2026 §4.4 : aucun déplacement automatique d'un motif STS/ vers RMK/
     fp = plan(c18="STS/HEAD VIP PBN/A1B1 DOF/260801")
     f = by_code(fp, repo)["STS_VALEUR_INVALIDE"]
-    fixed = apply_changes(fp, f.amendment.options[0].changes)
-    assert fixed.case18.get("STS") == "HEAD" and "VIP" in fixed.case18.get("RMK")
+    assert f.amendment.kind == "agent" and not f.amendment.options and "VIP" in f.detail
 
 
 @pytest.mark.parametrize("c18,code", [
@@ -115,19 +115,19 @@ def test_valid_eet_and_points(repo):
 
 
 # ---------------------------------------------------------------- §3.3 / §4.3 ZZZZ selon le rôle
-def test_zzzz_destination_and_alternate_are_distinct(repo):
+def test_zzzz_destination_requires_dest_but_alternates_are_not_checked(repo):
+    # Amendement 09/12/2026 §4.3 : pas de contrôle conditionnel ALTN/ en V1
     codes = by_code(plan(dest="ZZZZ", alt=" ZZZZ"), repo)
-    assert {"ZZZZ_DEST_MANQUANT", "ZZZZ_ALTN_MANQUANT"} <= set(codes)
-    assert codes["ZZZZ_ALTN_MANQUANT"].severity == "bloquant"
-    codes = by_code(plan(dest="ZZZZ", alt=" ZZZZ", c18="PBN/A1B1 DEST/ODZALA ALTN/MBOMO DOF/260801"), repo)
-    assert not {"ZZZZ_DEST_MANQUANT", "ZZZZ_ALTN_MANQUANT"} & set(codes)
+    assert "ZZZZ_DEST_MANQUANT" in codes and "ZZZZ_ALTN_MANQUANT" not in codes
+    codes = by_code(plan(dest="ZZZZ", alt=" ZZZZ", c18="PBN/A1B1 DEST/ODZALA DOF/260801"), repo)
+    assert "ZZZZ_DEST_MANQUANT" not in codes
     # ALTN/ seul ne couvre pas une destination ZZZZ
     assert "ZZZZ_DEST_MANQUANT" in by_code(plan(dest="ZZZZ", c18="PBN/A1B1 ALTN/MBOMO DOF/260801"), repo)
 
 
 def test_ralt_talt_never_use_zzzz_rules(repo):
     codes = by_code(plan(c18="PBN/A1B1 DOF/260801 RALT/ZZZZ TALT/FCBB"), repo)
-    assert "ZZZZ_ALTN_MANQUANT" not in codes and "ZZZZ_DEST_MANQUANT" not in codes
+    assert "ZZZZ_DEST_MANQUANT" not in codes
     assert codes["RALT_TALT_A_VERIFIER"].severity == "a_verifier"
     assert "RALT_TALT_A_VERIFIER" not in by_code(plan(c18="PBN/A1B1 DOF/260801 RALT/FCPP TALT/BRAZZAVILLE"), repo)
 
@@ -162,12 +162,12 @@ def test_thirty_minutes_limit_is_inclusive(repo):
     assert "DOF_DELAI_INSUFFISANT" in by_code(timed("1000", "261207"), repo)          # dans le passé
 
 
-def test_five_days_limit_is_inclusive_and_counted_from_filing(repo):
+def test_120h_limit_is_inclusive_and_counted_from_reception(repo):
     assert "DOF_DELAI_DEPASSE" not in by_code(timed("2200", "261212"), repo)          # 120 h : accepté
     assert "DOF_DELAI_DEPASSE" in by_code(timed("2201", "261212"), repo)              # 120 h 01 : refusé
-    # dépôt 2 jours avant la réception : la limite part du DÉPÔT
+    # Amendement 09/12/2026 §5 : la limite part de la RÉCEPTION, la date de dépôt n'intervient plus
     early = timed("2200", "261210", filed_at=R - timedelta(days=2, minutes=1))
-    assert "DOF_DELAI_DEPASSE" in by_code(early, repo)
+    assert "DOF_DELAI_DEPASSE" not in by_code(early, repo)
 
 
 def test_midnight_utc_crossing(repo):

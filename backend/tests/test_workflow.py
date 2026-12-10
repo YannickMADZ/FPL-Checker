@@ -121,3 +121,47 @@ def test_reception_time_is_recorded_and_used(client):
     p = _submit(client, MSG.replace(f"DOF/{TOMORROW}", f"DOF/{yesterday}"))
     assert p["received_at"] is not None
     assert any(f["code"] == "DOF_DELAI_INSUFFISANT" and f["severity"] == "bloquant" for f in p["findings"])
+
+
+# ---------------------------------------------------------------- amendement 09/12/2026 (§7, §10)
+def test_original_values_are_kept_after_amendment(client):
+    p = _submit(client)
+    fk = p["findings"][0]["id"]
+    p = client.post(f"/flight-plans/{p['id']}/findings/{fk}/decision",
+                    json={"agent": "ag1", "decision": "accepte", "option_index": 0}).json()
+    assert p["flight_plan"]["case9"]["wake_category"] == "L"
+    assert p["original_flight_plan"]["case9"]["wake_category"] == "M"     # saisie d'origine intacte
+
+
+def test_no_correction_without_explicit_decision(client):
+    p = _submit(client)
+    assert p["flight_plan"]["case9"]["wake_category"] == "M" and p["run"] == 1
+
+
+def test_control_status_is_distinct_from_decision(client):
+    p = _submit(client)
+    assert p["status"] == "soumis_agent" and p["control_status"] == "erreurs"
+
+
+def test_blocking_needs_documented_arbitration(client):
+    p = _submit(client, MSG.replace("-FCBD0030", "-ZZZZ0030"))
+    blk = [f for f in p["findings"] if f["severity"] == "bloquant"]
+    assert blk and p["control_status"] == "anomalies_bloquantes"
+    url = f"/flight-plans/{p['id']}/findings/{blk[0]['id']}/decision"
+    assert client.post(f"/flight-plans/{p['id']}/approve", json={"agent": "ag1", "reason": "x"}).status_code == 409
+    assert client.post(url, json={"agent": "ag1", "decision": "rejete", "reason": "x"}).status_code == 409
+    assert client.post(url, json={"agent": "ag1", "decision": "arbitre", "reason": "Accord CCR"}).status_code == 409
+    p = client.post(url, json={"agent": "ag1", "decision": "arbitre", "reason": "Accord CCR",
+                               "reference": "Message CCR Brazzaville n° 123"}).json()
+    f = next(x for x in p["findings"] if x["id"] == blk[0]["id"])
+    assert f["status"] == "arbitre" and f["kept_reference"].startswith("Message CCR")
+    assert p["blocking_findings"] == 0
+    p = client.post(f"/flight-plans/{p['id']}/approve", json={"agent": "ag1", "reason": "Écarts vus"}).json()
+    assert p["status"] == "approuve"
+
+
+def test_arbitration_is_reserved_to_blocking(client):
+    p = _submit(client)
+    url = f"/flight-plans/{p['id']}/findings/{p['findings'][0]['id']}/decision"
+    r = client.post(url, json={"agent": "ag1", "decision": "arbitre", "reason": "x", "reference": "y"})
+    assert r.status_code == 409

@@ -6,8 +6,9 @@ Trois instants à ne pas confondre, tous en UTC :
 - VOL       : DOF/ + EOBT (case 13). Sans DOF/, première occurrence de l'EOBT après la réception
               (le jour même, sinon le lendemain), ou le jour de réception si « vol le jour même ».
 
-Limites exactes : 120 h (5 jours) après le dépôt est ACCEPTÉ ; 30 min après la réception est
-ACCEPTÉ. Les changements de date sont gérés par l'arithmétique UTC (EOBT 0010 le lendemain).
+Fenêtre (MANEX AL, cahier des charges ASECNA/SOFIA 09/12/2026, §5-§6) : le vol doit se situer
+entre 30 min et 120 h APRÈS LA RÉCEPTION, bornes exactes acceptées. La date de dépôt est conservée
+pour information mais n'intervient plus dans la fenêtre. Les changements de date sont gérés par l'arithmétique UTC (EOBT 0010 le lendemain).
 Sans heure de réception (ex. journal historique), ces contrôles ne s'appliquent pas.
 """
 from __future__ import annotations
@@ -71,7 +72,6 @@ def temporal(fp: FlightPlan, repo, ctx: RuleContext | None = None):
     if ctx is None or ctx.received_at is None:
         return []
     received = utc(ctx.received_at)
-    filed = utc(fp.filing.filed_at) if fp.filing.filed_at else received
     flight, inferred = flight_datetime(fp, received)
     if flight is None:
         return []  # EOBT ou DOF mal formés : déjà signalés par les règles de syntaxe
@@ -80,8 +80,10 @@ def temporal(fp: FlightPlan, repo, ctx: RuleContext | None = None):
 
     if inferred and not fp.filing.same_day:
         out.append(finding("DOF_ABSENT_DEDUIT", "case18.DOF", "",
-                           f"DOF/ absent : vol retenu le {_fmt(flight)} (réception {_fmt(received)})",
-                           agent("case18.DOF", "Ajouter DOF/ pour confirmer la date du vol.",
+                           f"DOF/ absent. Convention du système : première occurrence de l'EOBT après la réception "
+                           f"({_fmt(received)}), soit le {_fmt(flight)}. Date à confirmer.",
+                           agent("case18.DOF", "Confirmer la date du vol avec l'exploitant ; aucune date n'est "
+                                 "inscrite sans validation.",
                                  [opt(f"Ajouter DOF/{dof_value}", ch("case18.DOF", dof_value))])))
 
     if flight - received < MIN_AHEAD:
@@ -89,10 +91,10 @@ def temporal(fp: FlightPlan, repo, ctx: RuleContext | None = None):
                            f"Vol le {_fmt(flight)} : {_delta(flight - received)} après la réception "
                            f"({_fmt(received)}), minimum 30 min",
                            agent("case13.eobt", "Corriger l'EOBT (UTC) ou la date DOF/.")))
-    if flight - filed > MAX_AHEAD:
+    if flight - received > MAX_AHEAD:
         out.append(finding("DOF_DELAI_DEPASSE", "case18.DOF", dof_value,
-                           f"Vol le {_fmt(flight)} : {_delta(flight - filed)} après le dépôt "
-                           f"({_fmt(filed)}), maximum 5 jours (120 h)",
+                           f"Vol le {_fmt(flight)} : {_delta(flight - received)} après la réception "
+                           f"({_fmt(received)}), maximum 120 h",
                            agent("case18.DOF", "Corriger DOF/, ou déposer le plan plus près de la date du vol.")))
 
     same_date = flight.date() == received.date()

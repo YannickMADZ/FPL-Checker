@@ -27,14 +27,17 @@ def pbn(fp: FlightPlan, repo, ctx=None):
     compact = v.replace(" ", "")
     codes = [compact[i:i + 2] for i in range(0, len(compact), 2)]
     bad = [c for c in codes if c not in PBN_CODES]
+    dups = sorted({c for c in codes if codes.count(c) > 1})
     problems = []
     if bad:
         problems.append(f"code(s) non autorisé(s) : {', '.join(bad)}")
+    if dups:
+        problems.append(f"code(s) répété(s) : {', '.join(dups)}")
     if len(codes) > 8:
         problems.append(f"{len(codes)} descripteurs (maximum 8)")
     if not problems:
         return []
-    kept = [c for c in codes if c in PBN_CODES][:8]
+    kept = list(dict.fromkeys(c for c in codes if c in PBN_CODES))[:8]
     options = [opt(f"Garder PBN/{''.join(kept)}", ch("case18.PBN", "".join(kept)))] if kept else []
     return [finding("PBN_CODE_INVALIDE", "case18.PBN", v, f"PBN/{v} : " + " ; ".join(problems),
                     agent("case18.PBN", "Codes autorisés : A1, B1–B6, C1–C4, D1–D4, L1, O1–O4, S1, S2, T1, T2.",
@@ -47,11 +50,11 @@ def sts(fp: FlightPlan, repo, ctx=None):
     bad = [s for s in values if s not in STS_VALUES]
     if not bad:
         return []
-    good = " ".join(s for s in values if s in STS_VALUES)
-    rmk = " ".join(filter(None, [fp.case18.get("RMK"), *bad]))
+    # Aucun déplacement automatique vers RMK/ (cahier des charges 09/12/2026, §4.4)
     return [finding("STS_VALEUR_INVALIDE", "case18.STS", " ".join(values),
                     f"STS/ : motif(s) non autorisé(s) : {', '.join(bad)}",
-                    correction(f"Déplacer {', '.join(bad)} vers RMK/", ch("case18.STS", good), ch("case18.RMK", rmk)))]
+                    agent("case18.STS", "Motifs admis : ALTRV, ATFMX, FFR, FLTCK, HAZMAT, HEAD, HOSP, HUM, MARSA, "
+                          "MEDEVAC, NONRVSM, SAR, STATE. L'agent AIM décide de la suite à donner au motif signalé."))]
 
 
 @rule
@@ -73,9 +76,10 @@ def eet(fp: FlightPlan, repo, ctx=None):
         durations.append((tok, mins))
         if ICAO.match(name) and name not in repo.firs and name not in unknown_firs:
             unknown_firs.append(name)
-    decreasing = [b[0] for a, b in zip(durations, durations[1:]) if b[1] < a[1]]
+    # Comparaison non fiable (élément mal formé) : aucune conclusion sur le caractère cumulatif
+    decreasing = [] if bad else [b[0] for a, b in zip(durations, durations[1:]) if b[1] < a[1]]
     total = minutes(fp.case16.total_eet)
-    over = [t for t, m in durations if total is not None and m > total]
+    over = [] if bad or total is None else [t for t, m in durations if m > total]
     if decreasing or over:
         parts = ([f"durée en baisse à {', '.join(decreasing)}"] if decreasing else []) + \
                 ([f"durée supérieure à la durée totale {fp.case16.total_eet} : {', '.join(over)}"] if over else [])

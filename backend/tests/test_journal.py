@@ -9,7 +9,7 @@ EXPECTED = collections.Counter({
     ("CONGO3C", "AERODROME_FERME"): 3,       # FCBI Sibiti Indo, piste impraticable
     ("CONGO3B", "FORMAT_CASE16"): 1,         # « FCOD 0040 FCBB »
     ("TNALT", "SILLAGE_INCOHERENT"): 1,      # C208/M au lieu de L
-    ("P4EMB", "TYPE_INCONNU"): 1,            # E75B absent du Doc 8643
+    ("ABS363", "RVSM_SANS_W"): 1,            # A320 en F360 sans W (2e message) : avertissement
     ("BYB101", "TRANSITION_INCOHERENTE"): 1, # règles I avec VFR dans la route
     ("3BNCI", "TRANSITION_MANQUANTE"): 1,    # règles Y alors que le vol débute en VFR
 })
@@ -33,9 +33,10 @@ def test_no_blocking_error_in_accepted_journal(journal_messages, repo):
 
 
 def test_unknown_data_is_to_verify_not_error(journal_messages, repo):
-    """Données hors listes locales (FIR, RALT/, indicateurs régionaux) : « à vérifier », jamais erreur."""
+    """Données hors listes locales (FIR, RALT/, types, indicateurs régionaux) : « à vérifier », jamais erreur
+    (cahier des charges ASECNA/SOFIA 09/12/2026, §4.2). E75B (P4EMB) passe donc en « à vérifier »."""
     codes = collections.Counter(f.code for _, f in _all(journal_messages, repo) if f.severity == "a_verifier")
-    assert set(codes) == {"INDICATEUR_HORS_APPENDICE", "EET_FIR_HORS_LISTE", "RALT_TALT_A_VERIFIER"}
+    assert set(codes) == {"INDICATEUR_HORS_APPENDICE", "EET_FIR_HORS_LISTE", "RALT_TALT_A_VERIFIER", "TYPE_INCONNU"}
 
 
 def test_amendments_proposed(journal_messages, repo):

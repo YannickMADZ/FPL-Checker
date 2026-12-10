@@ -22,7 +22,7 @@ class StaticExplainer:
         info = CATALOG.get(f.code)
         text = info.explanation if info else f.detail
         if f.severity == "a_verifier":
-            text += " Les documents disponibles ne permettent pas de conclure : vérification humaine nécessaire."
+            text += " À vérifier par l'agent AIM"
         return text
 
     def help(self, case: str) -> dict:

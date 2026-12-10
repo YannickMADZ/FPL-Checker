@@ -11,9 +11,9 @@ ICAO = re.compile(r"^[A-Z]{4}$")
 
 
 def finding(code: str, field: str, current, detail: str, amendment: Amendment,
-            case: str | None = None) -> Finding:
+            case: str | None = None, severity: str | None = None) -> Finding:
     info = CATALOG[code]
-    return Finding(code=code, case=case or info.case, severity=info.severity, nature=info.nature,
+    return Finding(code=code, case=case or info.case, severity=severity or info.severity, nature=info.nature,
                    title=info.title, detail=detail, source=info.source, field=field,
                    current=str(current if current is not None else ""), amendment=amendment)
 

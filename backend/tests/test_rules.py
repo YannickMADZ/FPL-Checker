@@ -37,7 +37,6 @@ def test_valid_plan_has_no_error(repo):
     (dict(eq="SDFGHIRWZ"), "EQUIP_Z_SANS_PRECISION"),
     (dict(rules="Y"), "TRANSITION_MANQUANTE"),
     (dict(route="DCT IT VFR DCT"), "TRANSITION_INCOHERENTE"),
-    (dict(alt=" FCPP"), "DEGAGEMENT_EGAL_DEST"),
     (dict(c18="PBN/A1B1 DOF/261399"), "FORMAT_DOF"),
 ])
 def test_rule_rejects(repo, kw, code):

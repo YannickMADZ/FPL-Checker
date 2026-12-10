@@ -14,13 +14,14 @@ from .store import get_client, hybrid_search
 
 log = logging.getLogger(__name__)
 
+TO_VERIFY = "À vérifier par l'agent AIM"
+
 SYSTEM = (
     "Tu aides des agents AIM à comprendre une anomalie détectée dans un plan de vol OACI. "
     "Réponds en français, en deux phrases au plus, UNIQUEMENT à partir des passages fournis. "
     "N'invente jamais de disposition, de code, de référence ni de correction. "
     "Termine par la référence entre parenthèses : (document, section, page). "
-    "Si les passages ne permettent pas de conclure, écris exactement : « Les documents disponibles ne "
-    "permettent pas de conclure : vérification humaine nécessaire. »"
+    "Si les passages ne permettent pas de conclure, écris exactement : « À vérifier par l'agent AIM »"
 )
 
 
@@ -69,8 +70,7 @@ class RagExplainer:
             query = f"{info.explanation if info else ''} {f.detail}"
             passages = self.search(query, cases, indicator)
             if not passages:
-                return self.fallback.explain(f) + (
-                    " Aucun passage des documents indexés ne permet de conclure : vérification humaine nécessaire.")
+                return self.fallback.explain(f) + f" {TO_VERIFY}"
             if self.llm:
                 ctx = "\n\n".join(f"[{self._cite(p)}]\n{p['text']}" for p in passages)
                 resp = self.llm.messages.create(

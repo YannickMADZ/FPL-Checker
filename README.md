@@ -34,7 +34,8 @@ Principe clé : **le code détecte, l'agent AIM décide**. Toutes les erreurs vi
    - [Déploiement sur Render](#déploiement-sur-render)
 9. [Configuration (.env)](#9-configuration-env)
 10. [API](#10-api)
-11. [Limites connues et suites](#11-limites-connues-et-suites)
+11. [Amendement ASECNA/SOFIA du 09/12/2026](#11-amendement-asecnasofia-du-09122026)
+12. [Limites connues et suites](#12-limites-connues-et-suites)
 
 ---
 
@@ -101,7 +102,8 @@ Une donnée approuvée par l'agent mais absente des bases (un aérodrome, un typ
 fpl-checker/
 ├── .env / .env.example          configuration (ne jamais committer .env)
 ├── docker-compose.yml           pile de production : postgres, qdrant, api, frontend (+ outils)
-├── render.yaml                  déploiement sur Render (Blueprint)
+├── render.yaml                  déploiement sur Render avec Qdrant (Blueprint)
+├── render-sans-qdrant.yaml      déploiement sur Render sans Qdrant (RAG désactivé)
 ├── deploy/qdrant/Dockerfile     Qdrant pour Render (service privé)
 ├── docs/Regles_moteur_FPL_Checker.pdf   catalogue des règles
 ├── Makefile
@@ -260,7 +262,7 @@ Sans clé Anthropic, l'explication reprend le passage officiel le plus pertinent
 ## 7. Tests
 
 ```bash
-cd backend && python -m pytest -q      # 82 tests
+cd backend && python -m pytest -q      # 159 tests
 ```
 
 - `test_roundtrip.py` : les 449 messages du journal → `FlightPlan` → message identique, à la mise en page près. Les retours à la ligne du journal viennent de Word et ne sont pas reproductibles au caractère près ; le générateur coupe les lignes à 69 caractères.
@@ -310,6 +312,8 @@ Render ne lance pas Docker Compose : `render.yaml` (Blueprint) crée quatre él�
 - `RAG_AUTO_INGEST=true` : au premier démarrage, l'API indexe l'Appendice 2 dans Qdrant si l'index n'existe pas. Si l'indexation échoue, l'API démarre quand même avec les explications statiques.
 - `UVICORN_WORKERS=1` : les modèles ne sont chargés qu'une fois en mémoire.
 - L'API joint Qdrant par son nom interne (`QDRANT_HOST`), renseigné automatiquement par le Blueprint.
+
+**Sans Qdrant** : `render-sans-qdrant.yaml` déploie seulement PostgreSQL, l'API (plan `1c-2g`, RAG désactivé) et le frontend. La détection des erreurs est identique ; les explications viennent du catalogue des règles. Renommer ce fichier en `render.yaml` avant de créer le Blueprint.
 
 **Étapes**
 1. Pousser le projet sur GitHub, sans le `.env`.
@@ -361,17 +365,25 @@ Documentation interactive : `http://localhost:8000/docs`.
 | POST | `/flight-plans/{id}/approve` · `/flight-plans/{id}/return` | décision finale de l'agent |
 | GET | `/flight-plans/{id}/messages` | historique des messages traités et définitifs |
 
-## 11. Limites connues et suites
+## 11. Amendement ASECNA/SOFIA du 09/12/2026
+
+- **Interface** : organisation reprise de SOFIA-Briefing (blocs *Aéronef* et *Vol*, une colonne, astérisque des champs obligatoires, aide « ? » sous chaque champ, boutons L/M/H/J, I/V/Y/Z, S/N/G/M/X, unités de vitesse et de niveau, nombre d'aéronefs −/+, durée en h et min, 10a et 10b repliables et distinctes, PBN/ et STS/ en cases à cocher, récapitulatif avant soumission). SOFIA sert de référence visuelle uniquement : aucune règle française n'est appliquée. Identité ASECNA (logo non modifié, bleu, cyan, or), affichage adapté au mobile.
+- **Retirés** : `ZZZZ_ALTN_MANQUANT`, `DEGAGEMENT_EGAL_DEST`, contrôles de référentiel des dégagements, `AUTONOMIE_INSUFFISANTE`, déplacement automatique STS/ → RMK/. Aucune fonction du §8 n'existe (retard > 30 min, nuit aéronautique, lever/coucher du soleil, survol maritime, VFR de nuit, transmission sous 20 min, DLA, seuils d'autonomie).
+- **Modifiés** : absence d'une liste locale (aérodrome, type, exploitant) → « à vérifier » ; fenêtre 30 min – 120 h comptée depuis la **réception** ; DOF/ absent → convention exposée et confirmation demandée ; EET/ non comparé si un élément est mal formé.
+- **Ajoutés** : `CODES_10_DOUBLON`, `FORMAT_ROUTE`, `FORMAT_E19` (format seul), `RVSM_SANS_W` (piste FL280), `FL420_A_VERIFIER`, `VFR_AU_DESSUS_FL145`, codes PBN/ répétés.
+- **Workflow** : valeurs d'origine conservées (`original_flight_plan`), arbitrage documenté d'une anomalie bloquante (décision `arbitre`, motif + pièce justificative), statut du contrôle (`control_status`) distinct de la décision (`status`). Explication sans preuve documentaire : « À vérifier par l'agent AIM ».
+
+## 12. Limites connues et suites
 
 - **Authentification** : non incluse. L'opérateur et l'agent se nomment dans l'interface. À ajouter avant la production, avec des rôles (opérateur, agent, administrateur des référentiels).
 - **Transmission** : le message définitif est affiché et copiable. L'envoi automatique vers l'AFTN ou l'AMHS reste à décider.
 - **Messages de mise à jour** : modification (CHG), annulation (CNL) et retard (DLA) ne sont pas couverts par la version 1.
 - **RAG** : le pipeline a été testé avec un embedder de substitution (`EMBEDDING_MODEL=hash`) et Qdrant en local. Avec `bge-m3`, lancez `python -m app.rag.ingest_docs` et vérifiez que les contrôles de qualité passent.
-- **Routes et points de report** : la case 15 n'est contrôlée que dans son format et pour les transitions VFR/IFR. La validation des routes exige des données AIRAC.
-- **Migration** : cette version ajoute des colonnes (gravité, nature, horodatages de réception et de dépôt). En développement, supprimer `backend/fpl.db` avant de relancer. En production, aucune donnée n'existe encore ; ensuite, passer par des migrations Alembic.
+- **Routes et points de report** : la case 15 est contrôlée dans sa syntaxe (éléments de route), pour les transitions VFR/IFR et les règles locales de niveau. La validation opérationnelle des routes exige des données AIRAC.
+- **Migration** : `init_db()` ajoute automatiquement les colonnes `flight_plans.original_payload` et `amendments.reference` à une base existante (Render compris). Pour les évolutions suivantes, passer par des migrations Alembic.
 - **Questions ouvertes** :
   - la liste `fir_eet.csv` contient `FYWH` et `FVHA`, alors que le journal utilise `FYWF` (Windhoek) et `FVHF` (Harare) : sont-ce des fautes de frappe ?
   - la section 1 du cahier des charges du 07/12/2026 était absente du document reçu ;
   - `FCOM` (Makoua) a été retiré du Doc 7910 en version 3 : est-ce volontaire ?
-  - les règles `DEGAGEMENT_EGAL_DEST` et `AUTONOMIE_INSUFFISANTE` sont-elles des erreurs ou des avertissements ?
+  - MANEX AL (non fourni) : confirmer la formulation exacte de la fenêtre 30 min / 120 h, du contrôle RVSM/W, de FL420 et du VFR au-dessus du FL145, ainsi que leur gravité ;
   - il faut la liste complète des préfixes de vols d'État.

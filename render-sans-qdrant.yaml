@@ -1,0 +1,54 @@
+# Blueprint Render SANS Qdrant (RAG désactivé) : API + frontend statique + PostgreSQL.
+# Détection des erreurs, amendements et workflow de l'agent AIM : identiques à la version avec Qdrant.
+# Les explications viennent du catalogue des règles (référence précise : document, case, page).
+#
+# Utilisation : renommer ce fichier en render.yaml (ou l'indiquer comme fichier du Blueprint),
+# puis Render -> New -> Blueprint. Les valeurs « sync: false » sont demandées à la création.
+databases:
+  - name: fpl-db
+    databaseName: fpl
+    user: fpl
+    # plan : choisir une offre payante pour conserver les données (voir render.com/pricing)
+
+services:
+  # --- API FastAPI (sans modèles locaux) -------------------------------------------------
+  - type: web
+    name: fpl-api
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    plan: 1c-2g                    # 2 Go suffisent sans les modèles bge-m3
+    envVars:
+      - key: DATABASE_URL          # converti automatiquement en postgresql+psycopg://
+        fromDatabase:
+          name: fpl-db
+          property: connectionString
+      - key: APP_ENV
+        value: prod
+      - key: CORS_ORIGINS          # adresse publique du frontend, ex. https://fpl.mondomaine.com
+        sync: false
+      - key: UVICORN_WORKERS
+        value: "2"
+      - key: INSTALL_RAG           # transmis au build Docker : aucun modèle installé
+        value: "false"
+      - key: RAG_ENABLED
+        value: "false"
+      - key: RAG_AUTO_INGEST
+        value: "false"
+
+  # --- Frontend React (site statique) ---------------------------------------------------
+  - type: web
+    name: fpl-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./dist
+    routes:
+      - type: rewrite              # application monopage
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_URL          # adresse publique de l'API, ex. https://fpl-api.onrender.com
+        sync: false

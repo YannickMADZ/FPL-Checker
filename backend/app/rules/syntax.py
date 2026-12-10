@@ -65,10 +65,13 @@ def case7(fp: FlightPlan, repo, ctx=None):
     if not v or re.fullmatch(r"[A-Z0-9]{2,7}", v):
         return []
     fixed = re.sub(r"[^A-Z0-9]", "", v.upper())
+    issues = (["espace"] if " " in v else []) + (["tiret"] if "-" in v else []) + \
+             ([f"{len(v)} caractères (maximum 7)"] if len(v) > 7 else [])
     am = correction(f"Écrire {fixed}", ch("case7.aircraft_id", fixed)) \
         if fixed != v and re.fullmatch(r"[A-Z0-9]{2,7}", fixed) else \
         agent("case7.aircraft_id", "Saisir l'indicatif de l'exploitant + n° de vol, ou l'immatriculation.")
-    return [finding("FORMAT_CASE7", "case7.aircraft_id", v, f"'{v}' : 2 à 7 caractères A–Z, 0–9", am)]
+    detail = f"'{v}' : " + (" ; ".join(issues) + " — " if issues else "") + "au plus 7 caractères A–Z, 0–9"
+    return [finding("FORMAT_CASE7", "case7.aircraft_id", v, detail, am)]
 
 
 @rule
@@ -119,6 +122,25 @@ def _codes(value: str, allowed: set[str], max_len: int | None = None):
     elif max_len and len(value) > max_len:
         problem = f"{len(value)} caractères (maximum {max_len})"
     return bad, problem
+
+
+def _duplicates(fp: FlightPlan, path: str, value: str, case: str):
+    if not value or value == "N":
+        return []
+    tokens = _TOKEN.findall(value)
+    dups = sorted({t for t in tokens if tokens.count(t) > 1})
+    if not dups:
+        return []
+    fixed = "".join(dict.fromkeys(tokens))
+    return [finding("CODES_10_DOUBLON", path, value, f"Case {case} « {value} » : code(s) répété(s) {', '.join(dups)}",
+                    agent(path, "Chaque code n'est inscrit qu'une fois.",
+                          [opt(f"Proposition : {fixed}", ch(path, fixed))]), case=case)]
+
+
+@rule
+def duplicates_10(fp: FlightPlan, repo, ctx=None):
+    return _duplicates(fp, "case10.equipment", fp.case10.equipment or "", "10a") + \
+        _duplicates(fp, "case10.surveillance", fp.case10.surveillance or "", "10b")
 
 
 @rule
@@ -213,3 +235,40 @@ def dof(fp: FlightPlan, repo, ctx=None):
         pass
     return [finding("FORMAT_DOF", "case18.DOF", v, f"DOF/{v} : date AAMMJJ attendue",
                     agent("case18.DOF", "Saisir la date du vol AAMMJJ, ex. 260801."))]
+
+
+# Case 15 c) : éléments de route (forme uniquement, jamais l'autorisation opérationnelle)
+_PT = r"(?:[A-Z][A-Z0-9]{1,4}|\d{2}[NS]\d{3}[EW]|\d{4}[NS]\d{5}[EW]|[A-Z][A-Z0-9]{1,4}\d{6})"
+_SL = r"(?:K\d{4}|N\d{4}|M\d{3})(?:F\d{3}|S\d{4}|A\d{3}|M\d{4}|VFR)"
+ROUTE_TOKEN = re.compile(
+    rf"^(?:DCT|VFR|IFR|T|[A-Z][A-Z0-9]{{1,6}}|{_PT}|{_PT}/{_SL}|C/{_PT}/(?:K\d{{4}}|N\d{{4}}|M\d{{3}})"
+    rf"(?:F\d{{3}}|S\d{{4}}|A\d{{3}}|M\d{{4}})(?:F\d{{3}}|S\d{{4}}|A\d{{3}}|M\d{{4}}|PLUS))$")
+
+
+@rule
+def route(fp: FlightPlan, repo, ctx=None):
+    v = fp.case15.route or ""
+    if not v.strip():
+        return []
+    bad = [t for t in v.split() if not ROUTE_TOKEN.match(t)]
+    problems = ([f"élément(s) mal formé(s) : {', '.join(bad)}"] if bad else [])
+    if re.search(r"\bDCT DCT\b", v):
+        problems.append("DCT répété")
+    if not problems:
+        return []
+    return [finding("FORMAT_ROUTE", "case15.route", v, "Route : " + " ; ".join(problems),
+                    agent("case15.route", "Éléments séparés par une espace, en majuscules : DCT, route ATS, point, "
+                          "point/N0450F350, VFR, IFR."))]
+
+
+@rule
+def case19_endurance(fp: FlightPlan, repo, ctx=None):
+    c19 = fp.case19
+    if c19 is None or not c19.endurance:
+        return []
+    if DURATION.match(c19.endurance):
+        return []   # V1 : format seul, aucun seuil d'autonomie minimale (§4.5, §8)
+    fixed = re.sub(r"\D", "", c19.endurance)
+    am = correction(f"Proposition : E/{fixed}", ch("case19.endurance", fixed)) if DURATION.match(fixed) \
+        else agent("case19.endurance", "Saisir l'autonomie HHMM, ex. 0430.")
+    return [finding("FORMAT_E19", "case19.endurance", c19.endurance, f"E/{c19.endurance} : HHMM attendu", am)]

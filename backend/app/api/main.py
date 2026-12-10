@@ -59,10 +59,11 @@ class SubmitRequest(BaseModel):
 
 class AmendmentRequest(BaseModel):
     agent: str
-    decision: Literal["accepte", "modifie", "rejete"]
+    decision: Literal["accepte", "modifie", "rejete", "arbitre"]
     option_index: int | None = None
     value: Any = None
     reason: str | None = None
+    reference: str | None = None   # pièce justificative d'un arbitrage
 
 
 class AgentRequest(BaseModel):
@@ -104,7 +105,8 @@ def _plan_view(session: Session, rec: FlightPlanRecord) -> dict:
             "nature": f.nature, "title": f.title,
             "detail": f.detail, "source": f.source, "field": f.field, "current": f.current,
             "amendment": f.amendment, "explanation": f.explanation,
-            "status": "conserve" if d else "ouvert", "kept_reason": d.reason if d else None,
+            "status": ("arbitre" if d.decision == "arbitre" else "conserve") if d else "ouvert",
+            "kept_reason": d.reason if d else None, "kept_reference": d.reference if d else None,
         })
     msg = wf.latest_message(session, rec.id)
     history = lambda model: [  # noqa: E731
@@ -116,7 +118,9 @@ def _plan_view(session: Session, rec: FlightPlanRecord) -> dict:
         "created_at": _utc(rec.created_at), "updated_at": _utc(rec.updated_at),
         "flight_plan": rec.payload, "findings": findings, "counts": _counts(findings),
         "open_findings": sum(1 for f in findings if f["status"] == "ouvert"),
-        "blocking_findings": sum(1 for f in findings if f["severity"] == "bloquant"),
+        "blocking_findings": sum(1 for f in findings if f["severity"] == "bloquant" and f["status"] != "arbitre"),
+        "control_status": wf.control_status(findings),
+        "original_flight_plan": rec.original_payload,
         "received_at": _utc(rec.received_at), "filed_at": _utc(rec.filed_at),
         "message": msg.message if msg else None, "message_version": msg.version if msg else None,
         "amendment_history": history(AmendmentDecision), "agent_decisions": history(AgentDecision),
@@ -241,6 +245,7 @@ def list_plans(status: str | None = None, limit: int = Query(50, le=500),
                     "destination": r.destination, "dof": r.dof, "created_by": r.created_by,
                     "updated_at": _utc(r.updated_at), "received_at": _utc(r.received_at),
                     "open_findings": len(wf.open_findings(session, r)),
+                    "control_status": wf.control_status(wf.current_findings(session, r)),
                     "blocking_findings": len(wf.blocking_findings(session, r))})
     return out
 
@@ -264,7 +269,7 @@ def resubmit_plan(plan_id: str, req: SubmitRequest, session: Session = Depends(g
 @app.post("/flight-plans/{plan_id}/findings/{finding_key}/decision")
 def decide(plan_id: str, finding_key: str, req: AmendmentRequest, session: Session = Depends(get_session)):
     rec = _errors(wf.decide_amendment, session, plan_id, finding_key, req.decision, req.agent,
-                  option_index=req.option_index, value=req.value, reason=req.reason)
+                  option_index=req.option_index, value=req.value, reason=req.reason, reference=req.reference)
     return _plan_view(session, rec)
 
 

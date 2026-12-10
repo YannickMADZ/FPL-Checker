@@ -23,12 +23,19 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 const post = <T>(path: string, body: unknown) =>
   call<T>(path, { method: "POST", body: JSON.stringify(body) });
 
+const case19Empty = (c: FlightPlan["case19"]) =>
+  !c || Object.values(c).every((v) => (Array.isArray(v) ? v.length === 0 : !String(v ?? "").trim()));
+
 /** Retire les dégagements vides et les indicateurs de case 18 sans valeur. */
 export function cleanPlan(fp: FlightPlan): FlightPlan {
   return {
     ...fp,
     case16: { ...fp.case16, alternates: fp.case16.alternates.map((a) => a.trim()).filter(Boolean) },
-    case18: { items: fp.case18.items.filter((it) => it.indicator.trim() && it.value.trim()) },
+    case18: {
+      items: fp.case18.items.map((it) => ({ indicator: it.indicator.trim(), value: it.value.trim() }))
+        .filter((it) => it.indicator && it.value),
+    },
+    case19: case19Empty(fp.case19) ? null : fp.case19,
   };
 }
 
@@ -45,8 +52,8 @@ export const api = {
   plans: (status?: string) => call<PlanSummary[]>(`/flight-plans${status ? `?status=${status}` : ""}`),
   queue: () => call<PlanSummary[]>("/agent/queue"),
   decide: (id: string, findingId: string, body: {
-    agent: string; decision: "accepte" | "modifie" | "rejete";
-    option_index?: number; value?: unknown; reason?: string;
+    agent: string; decision: "accepte" | "modifie" | "rejete" | "arbitre";
+    option_index?: number; value?: unknown; reason?: string; reference?: string;
   }) => post<PlanView>(`/flight-plans/${id}/findings/${findingId}/decision`, body),
   approve: (id: string, agent: string, reason?: string) =>
     post<PlanView>(`/flight-plans/${id}/approve`, { agent, reason }),

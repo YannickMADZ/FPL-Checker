@@ -30,7 +30,9 @@ class FlightPlanRecord(Base):
     departure: Mapped[str] = mapped_column(String(10))
     destination: Mapped[str] = mapped_column(String(10))
     dof: Mapped[str | None] = mapped_column(String(10), nullable=True)
-    payload: Mapped[dict] = mapped_column(JSON)          # FlightPlan complet
+    payload: Mapped[dict] = mapped_column(JSON)          # FlightPlan complet (avec amendements acceptés)
+    # Valeurs ORIGINALES saisies par l'opérateur (dernière soumission) : jamais modifiées par un amendement
+    original_payload: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     # brouillon | soumis_agent | approuve | renvoye
     status: Mapped[str] = mapped_column(String(20), index=True, default="brouillon")
     run: Mapped[int] = mapped_column(Integer, default=0)  # n° du dernier contrôle
@@ -72,9 +74,11 @@ class AmendmentDecision(Base):
     run: Mapped[int] = mapped_column(Integer)
     finding_key: Mapped[str] = mapped_column(String(20))
     rule_code: Mapped[str] = mapped_column(String(40))
-    decision: Mapped[str] = mapped_column(String(20))        # accepte | rejete | modifie
+    # accepte | modifie | rejete (écart conservé) | arbitre (bloquant levé par arbitrage documenté)
+    decision: Mapped[str] = mapped_column(String(20))
     changes: Mapped[list | None] = mapped_column(JSON, nullable=True)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reference: Mapped[str | None] = mapped_column(Text, nullable=True)  # pièce justificative de l'arbitrage
     decided_by: Mapped[str] = mapped_column(String(100))
     decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 

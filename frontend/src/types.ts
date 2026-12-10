@@ -50,9 +50,30 @@ export interface Finding {
   current: string;
   amendment: Amendment;
   explanation: string | null;
-  status?: "ouvert" | "conserve";
+  status?: "ouvert" | "conserve" | "arbitre";
   kept_reason?: string | null;
+  kept_reference?: string | null;
 }
+
+/** Résultat du contrôle automatique : il ne vaut jamais décision d'approbation. */
+export type ControlStatus = "aucune_anomalie" | "a_verifier" | "avertissements" | "erreurs" | "anomalies_bloquantes";
+export const CONTROL_LABEL: Record<ControlStatus, string> = {
+  aucune_anomalie: "Aucune anomalie détectée", a_verifier: "Points à vérifier", avertissements: "Avertissements",
+  erreurs: "Erreurs à traiter", anomalies_bloquantes: "Anomalies bloquantes",
+};
+export const DECISION_LABEL: Record<string, string> = {
+  brouillon: "Brouillon", soumis_agent: "En attente de décision de l'agent AIM", approuve: "Approuvé par l'agent AIM",
+  renvoye: "Renvoyé à l'opérateur",
+};
+
+export const controlStatus = (findings: Finding[]): ControlStatus => {
+  const s = new Set(findings.map((f) => f.severity));
+  if (s.has("bloquant")) return "anomalies_bloquantes";
+  if (s.has("erreur")) return "erreurs";
+  if (s.has("avertissement")) return "avertissements";
+  if (s.has("a_verifier")) return "a_verifier";
+  return "aucune_anomalie";
+};
 
 export interface Counts { bloquants: number; erreurs: number; avertissements: number; a_verifier: number }
 
@@ -66,11 +87,11 @@ export interface ValidationResult {
 export interface PlanSummary {
   id: string; status: string; aircraft_id: string; departure: string; destination: string;
   dof: string | null; created_by: string; updated_at: string; open_findings: number;
-  blocking_findings: number; received_at: string | null;
+  blocking_findings: number; received_at: string | null; control_status?: ControlStatus;
 }
 
 export interface Decision {
-  decision: string; reason: string | null; decided_by?: string; agent?: string;
+  decision: string; reason: string | null; reference?: string | null; decided_by?: string; agent?: string;
   rule_code?: string; decided_at: string;
 }
 
@@ -78,6 +99,7 @@ export interface PlanView {
   id: string; status: string; run: number; created_by: string;
   flight_plan: FlightPlan; findings: Finding[]; open_findings: number; blocking_findings: number;
   counts: Counts; received_at: string | null; filed_at: string | null;
+  control_status: ControlStatus; original_flight_plan: FlightPlan | null;
   message: string | null; message_version: string | null;
   amendment_history: Decision[]; agent_decisions: Decision[];
 }
@@ -101,6 +123,11 @@ export interface RuleSettings {
   loaded_at: string | null;
 }
 
+export const emptyCase19 = (): NonNullable<FlightPlan["case19"]> => ({
+  endurance: "", persons_on_board: "", emergency_radio: [], survival_equipment: [], jackets: [],
+  dinghies: "", aircraft_colour: "", remarks: "", pilot_in_command: "",
+});
+
 export const emptyPlan = (): FlightPlan => ({
   case7: { aircraft_id: "" },
   case8: { flight_rules: "I", flight_type: "S" },
@@ -109,7 +136,7 @@ export const emptyPlan = (): FlightPlan => ({
   case13: { departure: "", eobt: "" },
   case15: { speed: "", level: "", route: "" },
   case16: { destination: "", total_eet: "", alternates: ["", ""] },
-  case18: { items: [{ indicator: "DOF", value: "" }] },
-  case19: null,
+  case18: { items: [] },
+  case19: emptyCase19(),
   filing: { same_day: false, head_of_state: false, filed_at: null },
 });

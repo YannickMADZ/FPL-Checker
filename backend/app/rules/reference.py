@@ -70,11 +70,5 @@ def aerodromes(fp: FlightPlan, repo, ctx=None):
                                lambda c: [ch("case13.departure", c)])
     out += _aerodrome_findings(repo, fp.case16.destination, "case16.destination", "16", "DEST", "Destination",
                                lambda c: [ch("case16.destination", c)])
-    alts = fp.case16.alternates
-    for i, a in enumerate(alts):
-        def repl(c, i=i):
-            new = list(alts)
-            new[i] = c
-            return [ch("case16.alternates", new)]
-        out += _aerodrome_findings(repo, a, "case16.alternates", "16", "ALTN", "Dégagement", repl)
+    # V1 : aucun contrôle métier des aérodromes de dégagement (cahier des charges 09/12/2026, §4.5)
     return out

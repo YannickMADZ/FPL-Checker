@@ -1,9 +1,6 @@
-# Blueprint Render SANS Qdrant (RAG désactivé) : API + frontend statique + PostgreSQL.
-# Détection des erreurs, amendements et workflow de l'agent AIM : identiques à la version avec Qdrant.
-# Les explications viennent du catalogue des règles (référence précise : document, case, page).
-#
-# Utilisation : renommer ce fichier en render.yaml (ou l'indiquer comme fichier du Blueprint),
-# puis Render -> New -> Blueprint. Les valeurs « sync: false » sont demandées à la création.
+# Blueprint Render : API (Docker, RAG local) + Qdrant (service privé) + frontend statique + PostgreSQL.
+# Render -> New -> Blueprint -> choisir ce dépôt. Les valeurs « sync: false » sont demandées
+# dans le tableau de bord à la création.
 databases:
   - name: fpl-db
     databaseName: fpl
@@ -11,7 +8,20 @@ databases:
     # plan : choisir une offre payante pour conserver les données (voir render.com/pricing)
 
 services:
-  # --- API FastAPI (sans modèles locaux) -------------------------------------------------
+  # --- Qdrant : base vectorielle des textes réglementaires (réseau privé uniquement) -----
+  - type: pserv
+    name: fpl-qdrant
+    runtime: docker
+    rootDir: deploy/qdrant
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: 0.5c-512mb
+    disk:
+      name: qdrant-storage
+      mountPath: /qdrant/storage
+      sizeGB: 1
+
+  # --- API FastAPI + modèles locaux bge-m3 / reranker ------------------------------------
   - type: web
     name: fpl-api
     runtime: docker
@@ -19,7 +29,7 @@ services:
     dockerfilePath: ./Dockerfile
     dockerContext: .
     healthCheckPath: /health
-    plan: 1c-2g                    # 2 Go suffisent sans les modèles bge-m3
+    plan: 2c-4g                    # 4 Go : nécessaire pour les modèles bge-m3 + reranker
     envVars:
       - key: DATABASE_URL          # converti automatiquement en postgresql+psycopg://
         fromDatabase:
@@ -29,14 +39,25 @@ services:
         value: prod
       - key: CORS_ORIGINS          # adresse publique du frontend, ex. https://fpl.mondomaine.com
         sync: false
-      - key: UVICORN_WORKERS
-        value: "2"
-      - key: INSTALL_RAG           # transmis au build Docker : aucun modèle installé
-        value: "false"
+      - key: UVICORN_WORKERS       # 1 seul processus : les modèles ne sont chargés qu'une fois
+        value: "1"
+      - key: INSTALL_RAG           # transmis au build Docker : installe et télécharge les modèles
+        value: "true"
       - key: RAG_ENABLED
-        value: "false"
-      - key: RAG_AUTO_INGEST
-        value: "false"
+        value: "true"
+      - key: RAG_AUTO_INGEST       # indexe l'Appendice 2 au premier démarrage
+        value: "true"
+      - key: QDRANT_HOST
+        fromService:
+          name: fpl-qdrant
+          type: pserv
+          property: host
+      - key: QDRANT_PORT
+        value: "6333"
+      - key: ANTHROPIC_API_KEY     # facultatif : reformulation des explications par Claude
+        sync: false
+      - key: ANTHROPIC_MODEL
+        value: claude-haiku-5-5
 
   # --- Frontend React (site statique) ---------------------------------------------------
   - type: web
