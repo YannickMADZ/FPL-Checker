@@ -89,7 +89,7 @@ def test_rules_overview(client):
     rules = client.get("/rules").json()
     assert len(rules) >= 40
     assert {r["nature"] for r in rules} == {"omission", "syntaxe", "reglementaire", "referentiel",
-                                            "coherence", "temporel"}
+                                            "coherence", "local", "temporel"}
     assert {r["severity"] for r in rules} == {"bloquant", "erreur", "avertissement", "a_verifier"}
     sillage = next(r for r in rules if r["code"] == "SILLAGE_INCOHERENT")
     assert sillage["plans_affected"] >= 1 and sillage["amendment"]
@@ -99,8 +99,10 @@ def test_rules_overview(client):
 
 
 def test_blocking_error_prevents_approval_until_corrected(client):
-    p = _submit(client, MSG.replace("-PBN/C2 ", "-STS/STATE PBN/C2 ").replace("TNALT-VG", "CONGO01-IG")
-                .replace("C208/M", "C208/L"))
+    fp = client.post("/fpl-message/parse", json={"message": MSG.replace("-PBN/C2 ", "-STS/STATE PBN/C2 ")
+                     .replace("TNALT-VG", "CONGO01-IG").replace("C208/M", "C208/L")}).json()
+    fp["filing"]["head_of_state"] = True     # statut explicite (catalogue V1.3)
+    p = client.post("/flight-plans", json={"operator": "op1", "flight_plan": fp}).json()
     blocking = [f for f in p["findings"] if f["severity"] == "bloquant"]
     assert p["status"] == "soumis_agent" and [f["code"] for f in blocking] == ["STS_HEAD_MANQUANT"]
     pid, fk = p["id"], blocking[0]["id"]

@@ -25,7 +25,7 @@ export const SEVERITY_LABEL: Record<Severity, string> = {
 };
 export const NATURE_LABEL: Record<string, string> = {
   omission: "Omission", syntaxe: "Syntaxe", reglementaire: "Réglementaire", referentiel: "Référentiel",
-  coherence: "Cohérence", temporel: "Temporel",
+  coherence: "Cohérence", local: "Règle locale (MANEX AL)", temporel: "Temporel",
 };
 
 export interface Change { path: string; value: unknown }

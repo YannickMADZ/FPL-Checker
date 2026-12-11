@@ -29,7 +29,6 @@ def test_valid_plan_has_no_error(repo):
     (dict(typ="C208", wake="M"), "SILLAGE_INCOHERENT"),
     (dict(dest="ABCD"), "AERODROME_INCONNU"),
     (dict(dest="FCBG"), "AERODROME_FERME"),
-    (dict(id="CONGO01"), "STS_HEAD_MANQUANT"),
     (dict(typ="ZZZZ"), "ZZZZ_TYP_MANQUANT"),
     (dict(dep="ZZZZ"), "ZZZZ_DEP_MANQUANT"),
     (dict(dest="ZZZZ"), "ZZZZ_DEST_MANQUANT"),
@@ -46,6 +45,7 @@ def test_rule_rejects(repo, kw, code):
 @pytest.mark.parametrize("kw", [
     dict(id="CONGO01", c18="STS/HEAD PBN/A1B1 DOF/260801"),
     dict(id="CONGO02"),                                  # vol d'État non présidentiel
+    dict(id="CONGO01"),       # catalogue V1.3 : statut jamais déduit d'un indicatif non validé
     dict(id="DRC001", c18="STS/HEAD FLTCK PBN/A1B1 DOF/260801"),
     dict(typ="BE20", wake="L"), dict(typ="BE20", wake="M"),  # deux catégories admises
     dict(typ="ZZZZ", c18="PBN/A1B1 DOF/260801 TYP/2F15"),
@@ -60,6 +60,7 @@ def test_rule_accepts(repo, kw):
 
 def test_sts_head_amendment_keeps_other_sts(repo):
     fp = plan(id="CONGO01", c18="STS/FLTCK PBN/A1B1 DOF/260801")
+    fp.filing.head_of_state = True       # information explicite : seule source admise (catalogue V1.3)
     f = next(x for x in run_rules(fp, repo) if x.code == "STS_HEAD_MANQUANT")
     fixed = apply_changes(fp, f.amendment.options[0].changes)
     assert fixed.case18.values("STS") == ["HEAD", "FLTCK"]

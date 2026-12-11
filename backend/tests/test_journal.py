@@ -9,7 +9,7 @@ EXPECTED = collections.Counter({
     ("CONGO3C", "AERODROME_FERME"): 3,       # FCBI Sibiti Indo, piste impraticable
     ("CONGO3B", "FORMAT_CASE16"): 1,         # « FCOD 0040 FCBB »
     ("TNALT", "SILLAGE_INCOHERENT"): 1,      # C208/M au lieu de L
-    ("ABS363", "RVSM_SANS_W"): 1,            # A320 en F360 sans W (2e message) : avertissement
+    ("ABS363", "RVSM_W_MANQUANT"): 1,        # A320 en F360 sans W (2e message), MANEX AL IV-3-1-2-2
     ("BYB101", "TRANSITION_INCOHERENTE"): 1, # règles I avec VFR dans la route
     ("3BNCI", "TRANSITION_MANQUANTE"): 1,    # règles Y alors que le vol débute en VFR
 })

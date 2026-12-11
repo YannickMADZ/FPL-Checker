@@ -9,7 +9,8 @@ const NATURES: { key: string; text: string }[] = [
   { key: "reglementaire", text: "Valeurs non autorisées par l'Appendice 2 (codes réservés, listes fermées)" },
   { key: "referentiel", text: "Données absentes des Doc 8643, 7910, 8585 ou des listes de l'exploitation" },
   { key: "coherence", text: "Accord entre plusieurs cases" },
-  { key: "temporel", text: "Date et heure du vol par rapport au dépôt et à la réception (UTC)" },
+  { key: "local", text: "Règles locales Brazzaville (MANEX AL)" },
+  { key: "temporel", text: "DOF et date-heure du vol par rapport à la réception (UTC)" },
 ];
 
 export function RulesPage() {

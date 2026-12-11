@@ -21,7 +21,7 @@ page. Les règles propres à l'exploitation sont signalées comme telles.
 from dataclasses import dataclass
 
 SEVERITY_ORDER = {"bloquant": 0, "erreur": 1, "avertissement": 2, "a_verifier": 3}
-NATURES = ["omission", "syntaxe", "reglementaire", "referentiel", "coherence", "temporel"]
+NATURES = ["omission", "syntaxe", "reglementaire", "referentiel", "coherence", "local", "temporel"]
 
 
 @dataclass(frozen=True)
@@ -39,7 +39,8 @@ class RuleInfo:
 A2 = "Doc 4444 (PANS-ATM), Appendice 2, §2.2"
 EXPL = "Exigence de l'exploitation (cahier des charges AIM du 07/12/2026)"
 ASE = "Cahier des charges ASECNA/SOFIA du 09/12/2026"
-MANEX = "MANEX AL (formulation exacte à vérifier : document non fourni)"
+MANEX = "MANEX AL"
+CAT = "Catalogue amendé V1.3 du 09/12/2026"
 
 CATALOG: dict[str, RuleInfo] = {
     # ------------------------------------------------------------------ omissions (bloquantes)
@@ -73,14 +74,16 @@ CATALOG: dict[str, RuleInfo] = {
         "correction / agent", "Heure HHMM nettoyée ; sinon saisie"),
     "FORMAT_CASE15": RuleInfo(
         "15", "syntaxe", "erreur", "Format vitesse, niveau, route",
-        f"{A2}, Case 15, p. APP 2-9 et 2-10",
-        "Vitesse K + 4 chiffres, N + 4 chiffres ou M + 3 chiffres ; niveau F + 3, S + 4, A + 3, M + 4 chiffres ou VFR.",
+        f"{A2}, Case 15, p. APP 2-9 à 2-11",
+        "Vitesse K + 4 chiffres, N + 4 chiffres ou M + 3 chiffres ; niveau F + 3, S + 4, A + 3, M + 4 chiffres ou VFR. "
+        "La route est contrôlée séparément (anomalie distincte) : éléments séparés par une espace (DCT, route ATS, point "
+        "significatif, point/vitesse-niveau, VFR, IFR, T). Contrôle de forme seulement, jamais de l'autorisation.",
         "agent", "Saisir la vitesse, le niveau ou la route"),
     "FORMAT_CASE16": RuleInfo(
         "16", "syntaxe", "erreur", "Format destination, durée, dégagements",
         f"{A2}, Case 16, p. APP 2-12 et 2-13",
-        "Destination de 4 lettres suivie, sans espace, de la durée totale HHMM, puis au plus deux aérodromes "
-        "de dégagement séparés par un espace.",
+        "Destination (4 lettres ou ZZZZ) suivie, sans espace, de la durée totale HHMM (minutes 00 à 59), puis au plus "
+        "deux aérodromes de dégagement (4 lettres ou ZZZZ). Format seul : aucun contrôle métier des dégagements en V1.",
         "correction / agent", "« FCOD 0040 FCBB » → « FCOD0040 FCBB »"),
     "FORMAT_DOF": RuleInfo(
         "18", "syntaxe", "erreur", "Format de DOF/",
@@ -109,27 +112,24 @@ CATALOG: dict[str, RuleInfo] = {
         "PER/ : une lettre unique de catégorie de performances (Doc 8168, PANS-OPS, Volume I).",
         "agent", "Saisir une seule lettre"),
 
-    "FORMAT_ROUTE": RuleInfo(
-        "15", "syntaxe", "erreur", "Syntaxe de la route",
-        f"{A2}, Case 15 c), p. APP 2-10 et 2-11",
-        "La route est une suite d'éléments séparés par une espace : DCT, désignateur de route ATS, point "
-        "significatif (2 à 5 caractères, coordonnées 7 ou 11 caractères, relèvement/distance), point / "
-        "vitesse-niveau, VFR, IFR, T. Contrôle de FORME uniquement : il ne juge pas si la route est autorisée.",
-        "agent", "Corriger l'élément mal formé"),
-    "FORMAT_E19": RuleInfo(
-        "19", "syntaxe", "erreur", "Format de l'autonomie E/",
-        f"{A2}, Case 19, E/, p. APP 2-17 ; {ASE}, §4.5",
-        "E/ : autonomie en heures et minutes, 4 chiffres HHMM. Seul le format est contrôlé : aucun seuil "
-        "minimal d'autonomie n'est appliqué en V1.",
+    "FORMAT_CASE10A": RuleInfo(
+        "10a", "syntaxe", "erreur", "Format de la case 10a",
+        f"{A2}, Case 10, p. APP 2-6 à 2-8 ; {CAT}",
+        "Champ 10a distinct du 10b : lettres A–Z et chiffres uniquement, chaque code inscrit une seule fois. "
+        "Les codes non autorisés, les combinaisons et la règle « N seul » relèvent de CODES_10A_INVALIDES.",
+        "agent", "Proposition : retirer les caractères ou répétitions signalés"),
+    "FORMAT_CASE10B": RuleInfo(
+        "10b", "syntaxe", "erreur", "Format de la case 10b",
+        f"{A2}, Case 10, p. APP 2-6 à 2-8 ; {CAT}",
+        "Champ 10b distinct du 10a : lettres A–Z et chiffres uniquement, au plus 20 caractères, chaque code inscrit "
+        "une seule fois. Les codes non autorisés et la règle « N seul » relèvent de CODES_10B_INVALIDES.",
+        "agent", "Proposition : retirer les caractères ou répétitions signalés"),
+    "FORMAT_E": RuleInfo(
+        "19", "syntaxe", "erreur", "Format et cohérence de l'autonomie E/",
+        f"{A2}, Case 19, E/ ; {CAT}",
+        "E/ : autonomie HHMM (minutes 00 à 59), strictement supérieure à la durée totale estimée de la case 16. "
+        "Aucun autre seuil d'autonomie n'est appliqué. Pas de conclusion si l'une des deux durées est mal formée.",
         "agent", "Saisir l'autonomie HHMM"),
-    "CODES_10_DOUBLON": RuleInfo(
-        "10a/10b", "syntaxe", "erreur", "Code répété en case 10",
-        f"{A2}, Case 10, p. APP 2-6 à 2-8 ; {ASE}, §4.1",
-        "Chaque code de la case 10a ou 10b n'est inscrit qu'une fois. Les cases 10a et 10b sont contrôlées "
-        "séparément : un même code peut figurer dans les deux (ex. S).",
-        "agent", "Proposition : supprimer la répétition"),
-
-    # ------------------------------------------------------------------ valeurs réglementaires
     "CODES_10A_INVALIDES": RuleInfo(
         "10a", "reglementaire", "erreur", "Codes non autorisés en case 10a",
         f"{A2}, Case 10, équipement COM/NAV/approche, p. APP 2-6",
@@ -171,7 +171,7 @@ CATALOG: dict[str, RuleInfo] = {
         "L'extrait local n'est pas exhaustif : une absence n'est pas un rejet, elle est à vérifier.",
         "candidats", "Exploitants proches ; l'agent AIM peut confirmer l'indicatif"),
     "TYPE_INCONNU": RuleInfo(
-        "9", "referentiel", "a_verifier", "Type absent de la liste locale (Doc 8643)",
+        "9/18", "referentiel", "a_verifier", "Type absent de la liste locale (Doc 8643)",
         f"Doc 8643 ; {A2}, Case 9 (ZZZZ + TYP/), p. APP 2-5 ; {ASE}, §4.2",
         "Le type d'aéronef figure dans le Doc 8643 ; à défaut d'indicatif, inscrire ZZZZ et préciser le type "
         "après TYP/. L'extrait local n'est pas exhaustif : une absence est à vérifier, pas rejetée.",
@@ -209,10 +209,10 @@ CATALOG: dict[str, RuleInfo] = {
 
     # ------------------------------------------------------------------ cohérence
     "STS_HEAD_MANQUANT": RuleInfo(
-        "18", "coherence", "bloquant", "Vol présidentiel sans STS/HEAD",
-        f"{A2}, Case 18, STS/HEAD, p. APP 2-13 ; {EXPL}, §4.4",
-        "Un vol avec statut « Chef d'État » porte STS/HEAD en case 18. Le statut est établi par la case "
-        "« Chef d'État à bord » ou par l'indicatif présidentiel (préfixe pays + n° 1), jamais supposé.",
+        "18", "coherence", "bloquant", "Chef d'État à bord sans STS/HEAD",
+        f"{A2}, Case 18, STS/HEAD, p. APP 2-13 ; procédure locale à confirmer",
+        "Si le statut « Chef d'État » est explicitement établi par une source fiable (case « Chef d'État à bord »), "
+        "STS/HEAD figure en case 18. Le statut n'est jamais déduit d'un indicatif non validé.",
         "correction", "Ajouter STS/HEAD en case 18"),
     "ZZZZ_TYP_MANQUANT": RuleInfo(
         "9/18", "coherence", "erreur", "Type ZZZZ sans TYP/",
@@ -255,26 +255,32 @@ CATALOG: dict[str, RuleInfo] = {
         f"{A2}, Case 8 et Case 15, p. APP 2-4 et 2-10",
         "Un vol entièrement IFR (I) ou VFR (V) ne contient pas de changement de règles de vol dans la route.",
         "agent", "Passer en Y (si I) ou en Z (si V)"),
-    "RVSM_SANS_W": RuleInfo(
-        "10a/15", "coherence", "avertissement", "Niveau RVSM sans la lettre W",
-        f"{MANEX} ; {A2}, Case 10 (W = approuvé RVSM), p. APP 2-6 ; {ASE}, §5",
-        "Un niveau compris entre FL290 et FL410 sans W en case 10a est signalé. FL280 au plus est proposé comme "
-        "piste d'examen, jamais appliqué automatiquement (cas STS/NONRVSM et applicabilité à vérifier).",
-        "agent", "Piste : FL280 au plus, ou ajout de W si l'aéronef est approuvé"),
-    "FL420_A_VERIFIER": RuleInfo(
-        "15", "coherence", "a_verifier", "FL420 : espace RVSM à vérifier",
-        f"{MANEX} ; {ASE}, §5",
-        "FL420 n'est à signaler qu'en exploitation hors espace RVSM. Le système ne peut pas déterminer l'espace "
-        "traversé : vérification par l'agent AIM.",
-        "agent", "Vérifier l'espace aérien concerné"),
+    "RVSM_W_MANQUANT": RuleInfo(
+        "10a/15", "local", "erreur", "Niveau RVSM sans la lettre W",
+        f"{MANEX}, IV-3-1-2-2 ; {A2}, Case 10 (W = approuvé RVSM)",
+        "Pour un niveau compris entre FL290 et FL410, dans les conditions d'applicabilité RVSM, W figure en case 10a. "
+        "Sans W : anomalie signalée et niveau FL280 au plus proposé à l'examen de l'agent, jamais appliqué.",
+        "agent", "Piste : FL280 au plus, ou W si l'aéronef est approuvé RVSM"),
+    "FL420_HORS_RVSM": RuleInfo(
+        "15", "local", "bloquant", "FL420 hors espace RVSM",
+        f"{MANEX}, IV-3-1-2-2",
+        "FL420 est interdit lorsque l'aéronef opère hors espace aérien RVSM. Le système ne connaît pas l'espace "
+        "traversé : l'anomalie suspend l'approbation jusqu'à correction ou arbitrage documenté de l'agent AIM.",
+        "agent", "Corriger le niveau, ou arbitrer si le vol reste en espace RVSM"),
+    "FPL_DEPOT_FENETRE_MANEX": RuleInfo(
+        "13/18", "local", "bloquant", "Réception hors fenêtre 30 min – 120 h",
+        f"{MANEX}, IV-3-1-1",
+        "Le FPL est reçu au moins 30 min et au plus 120 h avant l'EOBT ; bornes exactes acceptées ; comparaison UTC "
+        "sur horodatages complets. Appliquée quand DOF/ est absent (vol le jour même ou date déduite) ; avec DOF/, "
+        "DOF_DELAI_INSUFFISANT et DOF_DELAI_DEPASSE s'appliquent.",
+        "agent", "Corriger l'EOBT ou renseigner DOF/"),
     "VFR_AU_DESSUS_FL145": RuleInfo(
-        "8/15", "coherence", "avertissement", "Vol VFR au-dessus du FL145",
-        f"{MANEX} ; {ASE}, §5",
-        "Contrôle local documenté dans le MANEX AL : un vol en règles V (ou une partie VFR en Z) dont le niveau "
-        "dépasse le FL145 est signalé. Les conditions d'application exactes sont à vérifier dans le MANEX AL.",
+        "8/15", "local", "erreur", "Vol VFR au-dessus du FL145",
+        f"{MANEX}, IV-3-3-2",
+        "Un vol VFR planifié au-dessus du FL145 est signalé (règles V, ou partie VFR initiale d'un vol Z).",
         "agent", "Vérifier le niveau ou les règles de vol"),
     "EET_NON_CUMULATIF": RuleInfo(
-        "18", "coherence", "avertissement", "Durées EET/ non cumulatives",
+        "16/18", "coherence", "avertissement", "Durées EET/ non cumulatives",
         f"{A2}, Case 18, EET/ (durées cumulatives), p. APP 2-15",
         "Les durées de EET/ sont cumulatives depuis le départ : elles doivent croître d'un point à l'autre et "
         "ne pas dépasser la durée totale estimée de la case 16. Si la comparaison n'est pas fiable (élément mal "
@@ -284,18 +290,18 @@ CATALOG: dict[str, RuleInfo] = {
     # ------------------------------------------------------------------ temporel
     "DOF_DELAI_DEPASSE": RuleInfo(
         "13/18", "temporel", "bloquant", "Vol à plus de 120 h de la réception",
-        f"{MANEX} ; {ASE}, §5 et §6",
+        f"{MANEX}, IV-3-1-1",
         "La date et l'heure du vol (DOF/ + EOBT, en UTC) ne doivent pas dépasser 120 heures après la date et "
         "l'heure de RÉCEPTION du FPL. 120 heures exactement est accepté. La date de dépôt n'intervient pas.",
         "agent", "Corriger DOF/ ou déposer le plan plus tard"),
     "DOF_DELAI_INSUFFISANT": RuleInfo(
         "13/18", "temporel", "bloquant", "Vol à moins de 30 min de la réception",
-        f"{MANEX} ; {ASE}, §5 et §6",
+        f"{MANEX}, IV-3-1-1",
         "La date et l'heure du vol (DOF/ + EOBT, en UTC) doivent être au moins 30 minutes après la date et "
         "l'heure de RÉCEPTION du FPL. 30 minutes exactement est accepté ; un vol dans le passé est refusé.",
         "agent", "Corriger l'EOBT ou DOF/"),
     "JOUR_MEME_INCOHERENT": RuleInfo(
-        "18", "temporel", "bloquant", "« Vol le jour même » incohérent avec DOF/",
+        "18", "temporel", "erreur", "« Vol le jour même » incohérent avec DOF/",
         f"{EXPL}, §3.6",
         "La case « Vol le jour même » est cochée, mais DOF/ indique une autre date que la date UTC de réception.",
         "correction", "Aligner DOF/ sur la date de réception, ou décocher"),

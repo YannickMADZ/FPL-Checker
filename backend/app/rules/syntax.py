@@ -10,7 +10,7 @@ from datetime import datetime
 
 from ..schema import FlightPlan
 from .base import rule
-from .helpers import DURATION, HHMM, ICAO, agent, ch, correction, finding, opt
+from .helpers import DURATION, HHMM, ICAO, agent, ch, correction, finding, minutes, opt
 
 SPEED = re.compile(r"^(K\d{4}|N\d{4}|M\d{3})$")
 LEVEL = re.compile(r"^(F\d{3}|S\d{4}|A\d{3}|M\d{4}|VFR)$")
@@ -107,70 +107,62 @@ def case9(fp: FlightPlan, repo, ctx=None):
     return out
 
 
-def _codes(value: str, allowed: set[str], max_len: int | None = None):
-    """Renvoie (codes non autorisés, problème de forme) pour une case 10a ou 10b."""
-    if value == "N":
-        return [], None
+def _format10(path: str, value: str, case: str, code: str, max_len: int | None = None):
+    """FORMAT_CASE10A/B : caractères non reconnus, longueur (10b), répétitions. Les codes interdits et
+    « N seul » relèvent de CODES_10x_INVALIDES : une même faute n'est jamais signalée deux fois."""
+    if not value:
+        return []
     tokens = _TOKEN.findall(value)
     leftover = _TOKEN.sub("", value)
-    bad = [t for t in tokens if t not in allowed]
-    problem = None
-    if leftover:
-        problem = f"caractères non reconnus « {leftover} »"
-    elif "N" in tokens:
-        problem = "N (aucun équipement) ne se combine pas avec d'autres codes"
-    elif max_len and len(value) > max_len:
-        problem = f"{len(value)} caractères (maximum {max_len})"
-    return bad, problem
-
-
-def _duplicates(fp: FlightPlan, path: str, value: str, case: str):
-    if not value or value == "N":
-        return []
-    tokens = _TOKEN.findall(value)
     dups = sorted({t for t in tokens if tokens.count(t) > 1})
-    if not dups:
+    parts = ([f"caractères non reconnus « {leftover} »"] if leftover else []) + \
+            ([f"{len(value)} caractères (maximum {max_len})"] if max_len and len(value) > max_len else []) + \
+            ([f"code(s) répété(s) {', '.join(dups)}"] if dups else [])
+    if not parts:
         return []
     fixed = "".join(dict.fromkeys(tokens))
-    return [finding("CODES_10_DOUBLON", path, value, f"Case {case} « {value} » : code(s) répété(s) {', '.join(dups)}",
-                    agent(path, "Chaque code n'est inscrit qu'une fois.",
-                          [opt(f"Proposition : {fixed}", ch(path, fixed))]), case=case)]
+    options = [opt(f"Proposition : {fixed}", ch(path, fixed))] if fixed and fixed != value else []
+    return [finding(code, path, value, f"Case {case} « {value} » : " + " ; ".join(parts),
+                    agent(path, "Lettres et chiffres uniquement, chaque code inscrit une seule fois.", options))]
+
+
+def _codes(value: str, allowed: set[str]):
+    """CODES_10x_INVALIDES : codes non autorisés, et N combiné à d'autres codes."""
+    tokens = _TOKEN.findall(value)
+    bad = list(dict.fromkeys(t for t in tokens if t not in allowed))
+    n_mixed = "N" in tokens and any(t != "N" for t in tokens)
+    return bad, ("N (aucun équipement) ne se combine pas avec d'autres codes" if n_mixed else None)
 
 
 @rule
-def duplicates_10(fp: FlightPlan, repo, ctx=None):
-    return _duplicates(fp, "case10.equipment", fp.case10.equipment or "", "10a") + \
-        _duplicates(fp, "case10.surveillance", fp.case10.surveillance or "", "10b")
+def format10(fp: FlightPlan, repo, ctx=None):
+    return _format10("case10.equipment", fp.case10.equipment or "", "10a", "FORMAT_CASE10A") + \
+        _format10("case10.surveillance", fp.case10.surveillance or "", "10b", "FORMAT_CASE10B", max_len=20)
+
+
+def _codes_finding(code: str, path: str, v: str, case: str, allowed: set[str], keep: set[str]):
+    if not v:
+        return []
+    bad, problem = _codes(v, allowed)
+    if not bad and not problem:
+        return []
+    parts = ([f"code(s) non autorisé(s) : {', '.join(bad)}"] if bad else []) + ([problem] if problem else [])
+    fixed = "".join(t for t in _TOKEN.findall(v) if t in keep)
+    options = [opt(f"Retirer {', '.join(bad)} → {fixed}", ch(path, fixed))] if bad and fixed else []
+    return [finding(code, path, v, f"Case {case} « {v} » : " + " ; ".join(parts),
+                    agent(path, "Codes autorisés : voir Appendice 2, case 10.", options))]
 
 
 @rule
 def case10a(fp: FlightPlan, repo, ctx=None):
-    v = fp.case10.equipment
-    if not v:
-        return []
-    bad, problem = _codes(v, CODES_10A | {"S", "N"})
-    if not bad and not problem:
-        return []
-    parts = ([f"code(s) non autorisé(s) : {', '.join(bad)}"] if bad else []) + ([problem] if problem else [])
-    fixed = "".join(t for t in _TOKEN.findall(v) if t in CODES_10A | {"S"})
-    options = [opt(f"Retirer {', '.join(bad)} → {fixed}", ch("case10.equipment", fixed))] if bad and fixed else []
-    return [finding("CODES_10A_INVALIDES", "case10.equipment", v, f"Case 10a « {v} » : " + " ; ".join(parts),
-                    agent("case10.equipment", "Codes autorisés : voir Appendice 2, case 10.", options))]
+    return _codes_finding("CODES_10A_INVALIDES", "case10.equipment", fp.case10.equipment or "", "10a",
+                          CODES_10A | {"S", "N"}, CODES_10A | {"S"})
 
 
 @rule
 def case10b(fp: FlightPlan, repo, ctx=None):
-    v = fp.case10.surveillance
-    if not v:
-        return []
-    bad, problem = _codes(v, CODES_10B | {"N"}, max_len=20)
-    if not bad and not problem:
-        return []
-    parts = ([f"code(s) non autorisé(s) : {', '.join(bad)}"] if bad else []) + ([problem] if problem else [])
-    fixed = "".join(t for t in _TOKEN.findall(v) if t in CODES_10B)
-    options = [opt(f"Retirer {', '.join(bad)} → {fixed}", ch("case10.surveillance", fixed))] if bad and fixed else []
-    return [finding("CODES_10B_INVALIDES", "case10.surveillance", v, f"Case 10b « {v} » : " + " ; ".join(parts),
-                    agent("case10.surveillance", "Codes autorisés : voir Appendice 2, case 10.", options))]
+    return _codes_finding("CODES_10B_INVALIDES", "case10.surveillance", fp.case10.surveillance or "", "10b",
+                          CODES_10B | {"N"}, CODES_10B)
 
 
 @rule
@@ -217,9 +209,17 @@ def case16(fp: FlightPlan, repo, ctx=None):
         fixed = {"destination": c16.destination, "total_eet": alts[0], "alternates": alts[1:]}
         fixed_txt = " ".join([f"{c16.destination}{alts[0]}", *alts[1:]])
         am = correction(f"Écrire {fixed_txt}", ch("case16", fixed))
+    elif re.fullmatch(r"\d{4}", c16.total_eet or "") and int(c16.total_eet[2:]) > 59:
+        h, m = int(c16.total_eet[:2]), int(c16.total_eet[2:])
+        carried = f"{h + m // 60:02d}{m % 60:02d}"
+        am = agent("case16.total_eet", "Minutes de 00 à 59.",
+                   [opt(f"Proposition : {carried[:2]}h{carried[2:]} ({carried}), à valider", ch("case16.total_eet", carried))])
     else:
         am = agent("case16", "Destination AAAA, durée HHMM accolée, puis 0 à 2 dégagements AAAA.")
-    return [finding("FORMAT_CASE16", "case16", raw, f"'{raw}' ne respecte pas AAAAHHMM [ALTN] [ALTN2]", am)]
+    overflow = re.fullmatch(r"\d{4}", c16.total_eet or "") and int(c16.total_eet[2:]) > 59
+    detail = (f"Durée totale {c16.total_eet} : minutes de 00 à 59" if overflow
+              else f"'{raw}' ne respecte pas AAAAHHMM [ALTN] [ALTN2]")
+    return [finding("FORMAT_CASE16", "case16.total_eet" if overflow else "case16", raw, detail, am)]
 
 
 @rule
@@ -256,19 +256,34 @@ def route(fp: FlightPlan, repo, ctx=None):
         problems.append("DCT répété")
     if not problems:
         return []
-    return [finding("FORMAT_ROUTE", "case15.route", v, "Route : " + " ; ".join(problems),
+    return [finding("FORMAT_CASE15", "case15.route", v, "Route : " + " ; ".join(problems),
                     agent("case15.route", "Éléments séparés par une espace, en majuscules : DCT, route ATS, point, "
                           "point/N0450F350, VFR, IFR."))]
 
 
 @rule
 def case19_endurance(fp: FlightPlan, repo, ctx=None):
+    """FORMAT_E : E/ HHMM, strictement supérieur à la durée totale de la case 16 (catalogue V1.3)."""
     c19 = fp.case19
     if c19 is None or not c19.endurance:
         return []
-    if DURATION.match(c19.endurance):
-        return []   # V1 : format seul, aucun seuil d'autonomie minimale (§4.5, §8)
-    fixed = re.sub(r"\D", "", c19.endurance)
-    am = correction(f"Proposition : E/{fixed}", ch("case19.endurance", fixed)) if DURATION.match(fixed) \
-        else agent("case19.endurance", "Saisir l'autonomie HHMM, ex. 0430.")
-    return [finding("FORMAT_E19", "case19.endurance", c19.endurance, f"E/{c19.endurance} : HHMM attendu", am)]
+    e = c19.endurance
+    if not DURATION.match(e):
+        digits = re.sub(r"\D", "", e)
+        options = []
+        if re.fullmatch(r"\d{4}", digits) and int(digits[2:]) > 59:
+            h, m = int(digits[:2]), int(digits[2:])
+            carried = f"{h + m // 60:02d}{m % 60:02d}"
+            options = [opt(f"Proposition : E/{carried}, à valider", ch("case19.endurance", carried))]
+        elif DURATION.match(digits):
+            options = [opt(f"Proposition : E/{digits}", ch("case19.endurance", digits))]
+        return [finding("FORMAT_E", "case19.endurance", e, f"E/{e} : HHMM attendu (minutes 00 à 59)",
+                        agent("case19.endurance", "Saisir l'autonomie HHMM, ex. 0430.", options))]
+    total = minutes(fp.case16.total_eet)
+    if total is None:
+        return []   # durée de la case 16 absente ou mal formée : pas de conclusion
+    if minutes(e) <= total:
+        return [finding("FORMAT_E", "case19.endurance", e,
+                        f"E/{e} n'est pas strictement supérieur à la durée totale estimée {fp.case16.total_eet}",
+                        agent("case19.endurance", "Vérifier l'autonomie ou la durée totale estimée."))]
+    return []

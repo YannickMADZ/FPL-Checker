@@ -7,12 +7,22 @@ type Help = Awaited<ReturnType<typeof api.help>>;
 export function HelpPanel({ caseNo }: { caseNo: string }) {
   const [help, setHelp] = useState<Help | null>(null);
   const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (open && !help) api.help(caseNo).then(setHelp).catch(() => setHelp({ case: caseNo, passages: [], rules: [] }));
-  }, [open, help, caseNo]);
+    if (open && !help) {
+      setError(null);
+      api.help(caseNo).then(setHelp).catch((e) => setError((e as Error).message || "serveur injoignable"));
+    }
+  }, [open, help, caseNo, attempt]);
 
   if (!open) return <button type="button" className="link small" onClick={() => setOpen(true)}>Aide détaillée de la case {caseNo}</button>;
+  // Erreur réseau ou serveur : ne jamais la présenter comme une absence d'aide
+  if (error) return (
+    <div className="small warn">Aide indisponible : {error}.{" "}
+      <button type="button" className="link" onClick={() => setAttempt((a) => a + 1)}>Réessayer</button></div>
+  );
   if (!help) return <div className="muted small">Chargement…</div>;
   return (
     <div className="help-detail">

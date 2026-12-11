@@ -10,12 +10,10 @@ from .helpers import agent, ch, correction, finding, minutes, opt
 
 @rule
 def sts_head(fp: FlightPlan, repo, ctx=None):
-    ident = fp.case7.aircraft_id
     sts = fp.case18.values("STS")
-    # Statut établi par une information disponible, jamais supposé :
-    # case « Chef d'État à bord » cochée, ou indicatif présidentiel (préfixe pays + n° 1).
-    reasons = (["case « Chef d'État à bord » cochée"] if fp.filing.head_of_state else []) + \
-              ([f"indicatif présidentiel {ident}"] if repo.is_presidential(ident) else [])
+    # Catalogue V1.3 : statut établi uniquement par une information explicite et fiable (case cochée),
+    # jamais déduit d'un indicatif non validé.
+    reasons = ["case « Chef d'État à bord » cochée"] if fp.filing.head_of_state else []
     if reasons and "HEAD" not in sts:
         new = " ".join(["HEAD", *sts])
         return [finding("STS_HEAD_MANQUANT", "case18.STS", " ".join(sts),
@@ -123,14 +121,15 @@ def rvsm(fp: FlightPlan, repo, ctx=None):
     rvsm_levels = [lv for lv in _levels(fp) if lv.startswith("F") and _feet(lv) and 29000 <= _feet(lv) <= 41000]
     if rvsm_levels and "W" not in _codes_of(eq):
         nonrvsm = " (STS/NONRVSM présent)" if "NONRVSM" in fp.case18.values("STS") else ""
-        out.append(finding("RVSM_SANS_W", "case15.level", " ".join(rvsm_levels),
+        out.append(finding("RVSM_W_MANQUANT", "case15.level", " ".join(rvsm_levels),
                            f"Niveau(x) {', '.join(rvsm_levels)} entre FL290 et FL410 sans W en case 10a{nonrvsm}",
                            agent("case15.level", "Piste d'examen : FL280 au plus, ou W si l'aéronef est approuvé RVSM.",
                                  [opt("Piste : niveau F280", ch("case15.level", "F280"))])))
     if "F420" in _levels(fp):
-        out.append(finding("FL420_A_VERIFIER", "case15.level", "F420",
-                           "FL420 : à signaler seulement hors espace RVSM ; espace non déterminable par le système",
-                           agent("case15.level", "Vérifier si le vol est exploité hors espace RVSM.")))
+        out.append(finding("FL420_HORS_RVSM", "case15.level", "F420",
+                           "FL420 interdit hors espace aérien RVSM ; espace traversé non déterminable par le système",
+                           agent("case15.level", "Corriger le niveau, ou arbitrer (motif + pièce) si le vol reste "
+                                 "en espace RVSM.")))
     return out
 
 

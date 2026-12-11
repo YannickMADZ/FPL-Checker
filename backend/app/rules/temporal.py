@@ -86,12 +86,19 @@ def temporal(fp: FlightPlan, repo, ctx: RuleContext | None = None):
                                  "inscrite sans validation.",
                                  [opt(f"Ajouter DOF/{dof_value}", ch("case18.DOF", dof_value))])))
 
-    if flight - received < MIN_AHEAD:
+    if inferred:
+        # DOF/ absent : fenêtre MANEX AL IV-3-1-1 sur l'EOBT retenue (jour même ou date déduite)
+        if not MIN_AHEAD <= flight - received <= MAX_AHEAD:
+            out.append(finding("FPL_DEPOT_FENETRE_MANEX", "case13.eobt", fp.case13.eobt,
+                               f"EOBT {_fmt(flight)} : {_delta(flight - received)} après la réception "
+                               f"({_fmt(received)}) ; fenêtre 30 min – 120 h",
+                               agent("case13.eobt", "Corriger l'EOBT (UTC) ou renseigner DOF/.")))
+    elif flight - received < MIN_AHEAD:
         out.append(finding("DOF_DELAI_INSUFFISANT", "case13.eobt", f"{dof_value} {fp.case13.eobt}",
                            f"Vol le {_fmt(flight)} : {_delta(flight - received)} après la réception "
                            f"({_fmt(received)}), minimum 30 min",
                            agent("case13.eobt", "Corriger l'EOBT (UTC) ou la date DOF/.")))
-    if flight - received > MAX_AHEAD:
+    elif flight - received > MAX_AHEAD:
         out.append(finding("DOF_DELAI_DEPASSE", "case18.DOF", dof_value,
                            f"Vol le {_fmt(flight)} : {_delta(flight - received)} après la réception "
                            f"({_fmt(received)}), maximum 120 h",

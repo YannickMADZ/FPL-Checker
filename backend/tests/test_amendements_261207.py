@@ -182,7 +182,7 @@ def test_missing_dof_is_inferred_and_flagged_to_verify(repo):
     assert f.severity == "a_verifier" and "07/12/2026 2300" in f.detail
     f = by_code(timed("0900", None), repo)["DOF_ABSENT_DEDUIT"]                       # sinon le lendemain
     assert "08/12/2026 0900" in f.detail
-    assert "DOF_DELAI_INSUFFISANT" not in by_code(timed("0900", None), repo)
+    assert not {"DOF_DELAI_INSUFFISANT", "FPL_DEPOT_FENETRE_MANEX"} & set(by_code(timed("0900", None), repo))
 
 
 def test_same_day_checkbox(repo):
@@ -191,10 +191,11 @@ def test_same_day_checkbox(repo):
     # cochée + DOF d'un autre jour : bloquant, avec deux corrections proposées
     fp = timed("2300", "261209", same_day=True)
     f = by_code(fp, repo)["JOUR_MEME_INCOHERENT"]
-    assert f.severity == "bloquant" and len(f.amendment.options) == 2
+    assert f.severity == "erreur" and len(f.amendment.options) == 2
     assert apply_changes(fp, f.amendment.options[0].changes).case18.get("DOF") == "261207"
     # cochée sans DOF : vol le jour même, et la règle des 30 min s'applique toujours
-    assert "DOF_DELAI_INSUFFISANT" in by_code(timed("0900", None, same_day=True), repo)
+    # DOF/ absent : la fenêtre MANEX AL relève de FPL_DEPOT_FENETRE_MANEX (catalogue V1.3)
+    assert "FPL_DEPOT_FENETRE_MANEX" in by_code(timed("0900", None, same_day=True), repo)
     # non cochée alors que le vol est le jour même : avertissement + correction
     fp = timed("2300", "261207")
     f = by_code(fp, repo)["JOUR_MEME_NON_SIGNALE"]

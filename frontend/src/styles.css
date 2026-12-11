@@ -90,8 +90,23 @@ button.pill { background: var(--blue); color: #fff; border-color: var(--blue); b
 
 .stepper { display: flex; align-items: center; gap: .8rem; }
 .stepper button { width: 2rem; height: 2rem; border-radius: 50%; padding: 0; border-color: var(--blue); color: var(--blue); font-weight: 700; }
-.duration { display: flex; align-items: center; gap: .4rem; }
-.duration input { width: 4.2rem; text-align: center; }
+/* Durées HHMM : largeur fluide en ch/em, jamais en pixels fixes */
+.duration-input { display: flex; flex-direction: column; gap: .35rem; min-width: 0; }
+.duration-input.compact { flex: 0 1 auto; }
+.dur-mode { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; align-self: flex-start; font-size: .8rem; }
+.dur-mode label { padding: .2rem .8em; cursor: pointer; }
+.dur-mode label.on { background: var(--navy); color: #fff; }
+.dur-mode input { position: absolute; opacity: 0; pointer-events: none; }
+.dur-mode label:has(input:focus-visible) { outline: 2px solid var(--cyan); }
+.dur-parts { display: flex; align-items: center; gap: .4em; flex-wrap: wrap; }
+.dur-part { width: calc(2ch + 1.8em); min-width: calc(2ch + 1.2em); max-width: 100%; text-align: center; font-variant-numeric: tabular-nums; font-size: 1.05em; padding-inline: .5em; }
+.dur-guided { width: min(100%, 26ch); text-transform: none; }
+.dur-part.bad, .dur-guided.bad { border-color: var(--err); }
+.dur-msg { display: flex; flex-direction: column; gap: .2rem; font-size: .84rem; }
+.duration-input.compact .dur-msg { font-size: .78rem; }
+.dur-err { color: var(--err); } .dur-warn { color: var(--warn); }
+.chip-btn { font-size: .8rem; padding: .1rem .6em; margin: .15rem .3rem 0 0; border-color: var(--warn); color: var(--warn); border-radius: 999px; }
+.eet-row { align-items: flex-start; } .eet-row > input { flex: 1 1 12ch; width: auto; }
 
 /* Sections repliables (10a, 10b, 18, 19, dégagements) */
 .collapsible { border-top: 1px solid var(--line); }

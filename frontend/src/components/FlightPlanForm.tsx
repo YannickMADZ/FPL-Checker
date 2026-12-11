@@ -10,6 +10,7 @@ import { formatHint } from "../formats";
 import type { Aerodrome, AircraftType, Finding, FlightPlan, Operator, PlanView, ValidationResult } from "../types";
 import { CONTROL_LABEL, controlStatus, emptyCase19, emptyPlan } from "../types";
 import { dofToIso, isoToDof, todayUtcDof, utcLabel } from "../utc";
+import { DurationInput } from "./DurationInput";
 import { EetEditor } from "./EetEditor";
 import { FindingCard } from "./FindingCard";
 import { CodeChecklist, Collapsible, Field, Segmented } from "./ui";
@@ -128,12 +129,7 @@ export function FlightPlanForm({ operator, initial, planId, onSubmitted }: Props
   const speed = /^([NKM])(.*)$/.exec(fp.case15.speed) ?? [fp.case15.speed, "", fp.case15.speed];
   const levelVfr = fp.case15.level === "VFR";
   const level = levelVfr ? ["VFR", "VFR", ""] : /^([FSAM])(.*)$/.exec(fp.case15.level) ?? [fp.case15.level, "", fp.case15.level];
-  const eet = fp.case16.total_eet;
-  const eetH = /^\d{4}$/.test(eet) ? eet.slice(0, 2) : eet.length > 2 ? eet.slice(0, -2) : "";
-  const eetM = /^\d{4}$/.test(eet) ? eet.slice(2) : eet.length > 2 ? eet.slice(-2) : eet;
-  const setEet = (h: string, m: string) => set("case16", {
-    total_eet: h || m ? `${h.replace(/\D/g, "").padStart(2, "0")}${m.replace(/\D/g, "").padStart(2, "0")}` : "",
-  });
+  const dle = /^(.*?)(\d{3,4})$/.exec(get18("DLE")) ?? [get18("DLE"), get18("DLE"), ""];
   const dof = get18("DOF");
   const dofIso = dofToIso(dof);
   const sts = get18("STS").split(/\s+/).filter(Boolean);
@@ -437,11 +433,9 @@ export function FlightPlanForm({ operator, initial, planId, onSubmitted }: Props
             <AerodromeInput id="f16" value={fp.case16.destination} onChange={(v) => set("case16", { destination: v })} />
           </Field>
           <Field label="Durée totale estimée" required help="total_eet" {...F(["case16.total_eet", "case16"])}>
-            <div className="duration">
-              <input aria-label="heures" value={eetH} maxLength={2} inputMode="numeric" onChange={(e) => setEet(e.target.value, eetM)} /><span>h</span>
-              <input aria-label="minutes" value={eetM} maxLength={2} inputMode="numeric" onChange={(e) => setEet(eetH, e.target.value)} /><span>min</span>
-              <code className="muted">{eet || "HHMM"}</code>
-            </div>
+            <DurationInput value={fp.case16.total_eet} ariaLabel="Durée totale estimée"
+                           invalidFromServer={at("case16.total_eet", "case16").length > 0}
+                           onChange={(v) => set("case16", { total_eet: v })} />
           </Field>
           <Collapsible title="Aérodromes de dégagement" defaultOpen={fp.case16.alternates.some(Boolean)}>
             <div className="two">
@@ -465,7 +459,14 @@ export function FlightPlanForm({ operator, initial, planId, onSubmitted }: Props
             <Field label="EET/ — Durées estimées cumulées" help="EET" {...F(["case18.EET"])}>
               <EetEditor value={get18("EET")} onChange={(v) => set18("EET", v)} />
             </Field>
-            {text18("DLE", "Retard en route")}
+            <Field label="DLE/ — Retard en route" help="DLE" {...F(["case18.DLE"])}>
+              <div className="row">
+                <input style={{ flex: "1 1 10ch" }} placeholder="Point significatif" value={dle[1]} aria-label="DLE/ : point significatif"
+                       onChange={(e) => set18("DLE", up(e.target.value).replace(/\s/g, "") + (dle[2] ?? ""))} />
+                <DurationInput compact value={dle[2] ?? ""} ariaLabel="DLE/ : durée du retard"
+                               onChange={(v) => set18("DLE", (dle[1] ?? "") + v)} />
+              </div>
+            </Field>
             {text18("ALTN", "Dégagement (nom)")}
             {text18("RALT", "Dégagement(s) en route")}
             {text18("TALT", "Dégagement au décollage")}
@@ -490,7 +491,8 @@ export function FlightPlanForm({ operator, initial, planId, onSubmitted }: Props
           <div className="group-label">19. Informations complémentaires</div>
           <div className="two">
             <Field label="Autonomie (E/)" help="endurance" {...F(["case19.endurance"])}>
-              <input value={c19.endurance} placeholder="HHMM" maxLength={6} onChange={(e) => set19({ endurance: up(e.target.value) })} />
+              <DurationInput value={c19.endurance} ariaLabel="Autonomie E/" invalidFromServer={at("case19.endurance").length > 0}
+                             onChange={(v) => set19({ endurance: v })} />
             </Field>
             <Field label="Personne(s) à bord (P/)" help="persons_on_board">
               <input value={c19.persons_on_board} placeholder="Nombre ou TBN" onChange={(e) => set19({ persons_on_board: up(e.target.value) })} />

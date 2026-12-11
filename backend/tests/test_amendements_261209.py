@@ -20,7 +20,8 @@ def codes(fp, repo):
 
 
 # ---------------------------------------------------------------- §8 fonctions exclues
-EXCLUDED = ["ZZZZ_ALTN_MANQUANT", "DEGAGEMENT_EGAL_DEST", "AUTONOMIE_INSUFFISANTE"]
+EXCLUDED = ["ZZZZ_ALTN_MANQUANT", "DEGAGEMENT_EGAL_DEST", "AUTONOMIE_INSUFFISANTE",
+            "FORMAT_ROUTE", "FORMAT_E19", "CODES_10_DOUBLON", "RVSM_SANS_W", "FL420_A_VERIFIER"]
 
 
 def test_excluded_rules_do_not_exist():
@@ -32,7 +33,7 @@ def test_excluded_rules_do_not_exist():
 
 def test_no_minimum_endurance_and_no_alternate_business_check(repo):
     fp = plan(alt=" FCPP")                    # dégagement = destination : plus de contrôle métier
-    fp = fp.model_validate({**fp.model_dump(), "case19": {"endurance": "0001"}})  # 1 min < 0040 : format seul
+    fp = fp.model_validate({**fp.model_dump(), "case19": {"endurance": "0041"}})  # > 0040 : seul critère d'autonomie
     assert codes(fp, repo) == {}
     assert "AERODROME_INCONNU" not in codes(plan(alt=" ABCD"), repo)   # dégagement hors liste : non contrôlé
     assert "AERODROME_FERME" not in codes(plan(alt=" FCBG"), repo)
@@ -46,7 +47,7 @@ def test_no_minimum_endurance_and_no_alternate_business_check(repo):
 def test_case10_duplicates_are_detected_separately(repo, eq, surv, ok):
     fp = plan(eq=eq, c18="PBN/A1B1 DOF/260801")
     fp.case10.surveillance = surv
-    f = codes(fp, repo).get("CODES_10_DOUBLON")
+    f = codes(fp, repo).get("FORMAT_CASE10A") or codes(fp, repo).get("FORMAT_CASE10B")
     assert (f is None) == ok
     if f:
         assert f.amendment.kind == "agent" and f.amendment.options   # proposition, jamais appliquée
@@ -57,7 +58,7 @@ def test_case10_n_alone_and_s_in_both(repo):
     assert "CODES_10A_INVALIDES" in codes(fp, repo)
     fp = plan(eq="SDFGHIRW")
     fp.case10.surveillance = "S"          # S en 10a et en 10b : pas un doublon
-    assert "CODES_10_DOUBLON" not in codes(fp, repo)
+    assert not {"FORMAT_CASE10A", "FORMAT_CASE10B"} & set(codes(fp, repo))
 
 
 # ---------------------------------------------------------------- §4.2 listes locales
@@ -141,14 +142,32 @@ def test_case7_length_spaces_hyphens(repo, ident, ok):
 def test_route_syntax(repo, route, ok):
     fp = plan()
     fp.case15.route = route
-    assert ("FORMAT_ROUTE" not in codes(fp, repo)) == ok
+    f = codes(fp, repo).get("FORMAT_CASE15")
+    assert (f is None or f.field != "case15.route") == ok
 
 
-@pytest.mark.parametrize("e,ok", [("0430", True), ("1200", True), ("430", False), ("04H30", False), ("0475", False)])
-def test_case19_endurance_format_only(repo, e, ok):
-    fp = plan()
+@pytest.mark.parametrize("e,ok", [("0430", True), ("1200", True), ("0041", True), ("0040", False), ("0030", False),
+                                  ("430", False), ("04H30", False), ("0475", False)])
+def test_format_e_hhmm_and_strictly_above_total_eet(repo, e, ok):
+    fp = plan()                                   # durée totale 0040
     fp = fp.model_validate({**fp.model_dump(), "case19": {"endurance": e}})
-    assert ("FORMAT_E19" not in codes(fp, repo)) == ok
+    assert ("FORMAT_E" not in codes(fp, repo)) == ok
+
+
+def test_format_e_no_conclusion_when_total_unreliable(repo):
+    fp = plan()
+    fp = fp.model_validate({**fp.model_dump(), "case19": {"endurance": "0010"}})
+    fp.case16.total_eet = "0075"
+    assert "FORMAT_E" not in codes(fp, repo) and "FORMAT_CASE16" in codes(fp, repo)
+
+
+def test_minutes_above_59_get_a_proposal_to_validate(repo):
+    fp = plan()
+    fp.case16.total_eet = "0175"
+    f = codes(fp, repo)["FORMAT_CASE16"]
+    assert f.amendment.kind == "agent" and "0215" in f.amendment.options[0].label
+    fp = fp.model_validate({**plan().model_dump(), "case19": {"endurance": "0175"}})
+    assert "0215" in codes(fp, repo)["FORMAT_E"].amendment.options[0].label
 
 
 # ---------------------------------------------------------------- §5 règles locales
@@ -162,17 +181,18 @@ def test_case19_endurance_format_only(repo, e, ok):
 ])
 def test_rvsm_without_w(repo, eq, lvl, route, expected):
     c = codes(plan(eq=eq, lvl=lvl, route=route), repo)
-    assert ("RVSM_SANS_W" in c) == expected
+    assert ("RVSM_W_MANQUANT" in c) == expected
     if expected:
-        f = c["RVSM_SANS_W"]
-        assert f.severity == "avertissement" and f.amendment.kind == "agent"
+        f = c["RVSM_W_MANQUANT"]
+        assert f.severity == "erreur" and f.amendment.kind == "agent"
         assert any("F280" in o.label for o in f.amendment.options)
 
 
-def test_fl420_is_to_verify(repo):
-    f = codes(plan(lvl="F420"), repo)["FL420_A_VERIFIER"]
-    assert f.severity == "a_verifier"
-    assert "FL420_A_VERIFIER" not in codes(plan(lvl="F400"), repo)
+def test_fl420_is_blocking(repo):
+    f = codes(plan(lvl="F420", eq="SDFGHIRW"), repo)["FL420_HORS_RVSM"]
+    assert f.severity == "bloquant" and not f.amendment.options      # jamais de niveau imposé
+    assert "FL420_HORS_RVSM" not in codes(plan(lvl="F400", eq="SDFGHIRW"), repo)
+    assert "FL420_HORS_RVSM" not in codes(plan(lvl="F430", eq="SDFGHIRW"), repo)
 
 
 @pytest.mark.parametrize("rules,lvl,expected", [
@@ -230,6 +250,6 @@ def test_every_finding_has_reference_and_proposal_fields(repo):
 def test_unproven_explanation_uses_exact_wording():
     from app.services.explanations import StaticExplainer
     from app.rules.base import Amendment, Finding
-    f = Finding(code="FL420_A_VERIFIER", case="15", severity="a_verifier", nature="coherence", title="t",
-                detail="d", source="s", field="case15.level", current="F420", amendment=Amendment(kind="agent"))
+    f = Finding(code="EET_FIR_HORS_LISTE", case="18", severity="a_verifier", nature="referentiel", title="t",
+                detail="d", source="s", field="case18.EET", current="XXXX0010", amendment=Amendment(kind="agent"))
     assert StaticExplainer().explain(f).endswith("À vérifier par l'agent AIM")

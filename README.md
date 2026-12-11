@@ -262,7 +262,8 @@ Sans clé Anthropic, l'explication reprend le passage officiel le plus pertinent
 ## 7. Tests
 
 ```bash
-cd backend && python -m pytest -q      # 159 tests
+cd backend && python -m pytest -q      # 224 tests
+cd frontend && npm test               # 28 tests (parseur et normaliseur des durées)
 ```
 
 - `test_roundtrip.py` : les 449 messages du journal → `FlightPlan` → message identique, à la mise en page près. Les retours à la ligne du journal viennent de Word et ne sont pas reproductibles au caractère près ; le générateur coupe les lignes à 69 caractères.
@@ -372,6 +373,12 @@ Documentation interactive : `http://localhost:8000/docs`.
 - **Modifiés** : absence d'une liste locale (aérodrome, type, exploitant) → « à vérifier » ; fenêtre 30 min – 120 h comptée depuis la **réception** ; DOF/ absent → convention exposée et confirmation demandée ; EET/ non comparé si un élément est mal formé.
 - **Ajoutés** : `CODES_10_DOUBLON`, `FORMAT_ROUTE`, `FORMAT_E19` (format seul), `RVSM_SANS_W` (piste FL280), `FL420_A_VERIFIER`, `VFR_AU_DESSUS_FL145`, codes PBN/ répétés.
 - **Workflow** : valeurs d'origine conservées (`original_flight_plan`), arbitrage documenté d'une anomalie bloquante (décision `arbitre`, motif + pièce justificative), statut du contrôle (`control_status`) distinct de la décision (`status`). Explication sans preuve documentaire : « À vérifier par l'agent AIM ».
+
+### Catalogue amendé V1.3 (10/12/2026)
+
+Le catalogue intégré contient exactement les 47 règles du PDF « Moteur de règles FPL Checker – catalogue amendé V1.3 », avec leur case et leur gravité (`tests/test_catalogue_v13.py` le vérifie). Nouveautés : `FORMAT_CASE10A`, `FORMAT_CASE10B`, `FORMAT_E` (E/ strictement supérieur à la durée de la case 16), `FPL_DEPOT_FENETRE_MANEX` (fenêtre 30 min – 120 h quand DOF/ est absent), règles locales MANEX AL (`RVSM_W_MANQUANT`, `FL420_HORS_RVSM`, `VFR_AU_DESSUS_FL145`) dans une catégorie « local ». STS/HEAD n'est plus déduit de l'indicatif.
+
+Les durées HHMM (case 16, E/, EET/, DLE/) utilisent le composant `DurationInput` : champs HH et MM ou saisie guidée (« 1h30 », « 1:30 », « 01 30 », « 0130 », « 130 »), saisies ambiguës à confirmer, minutes ≥ 60 signalées avec une proposition à valider.
 
 ## 12. Limites connues et suites
 
