@@ -19,12 +19,12 @@ RUN apt-get update \
 WORKDIR /app
 COPY requirements.txt requirements-rag.txt ./
 RUN pip install -r requirements.txt \
- && if [ "$INSTALL_RAG" = "true" ]; then pip install -r requirements-rag.txt; fi
+ && if [ "$(echo $INSTALL_RAG | tr -d ' \r' | tr A-Z a-z)" = "true" ]; then pip install -r requirements-rag.txt; fi
 
 # Modèles RAG téléchargés AU BUILD (pas au démarrage) : déploiement prévisible, sans disque
 ARG EMBEDDING_MODEL=BAAI/bge-m3
 ARG RERANKER_MODEL=BAAI/bge-reranker-v2-m3
-RUN if [ "$INSTALL_RAG" = "true" ]; then \
+RUN if [ "$(echo $INSTALL_RAG | tr -d ' \r' | tr A-Z a-z)" = "true" ]; then \
       mkdir -p /app/var/hf && python -c "from huggingface_hub import snapshot_download as d; \
 d('$EMBEDDING_MODEL'); d('$RERANKER_MODEL')"; fi
 

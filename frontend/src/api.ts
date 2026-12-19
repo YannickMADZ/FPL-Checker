@@ -8,16 +8,29 @@ import type {
 const BASE = ((import.meta.env.VITE_API_URL as string | undefined) || "/api").replace(/\/$/, "");
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(BASE + path, {
-    headers: { "Content-Type": "application/json" },
-    ...init,
-  });
-  if (!r.ok) {
-    let detail = r.statusText;
-    try { detail = (await r.json()).detail ?? detail; } catch { /* corps non JSON */ }
-    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+  const url = BASE + path;
+  let r: Response;
+  try {
+    r = await fetch(url, { headers: { "Content-Type": "application/json" }, ...init });
+  } catch {
+    throw new Error(`API injoignable (${url}) : serveur arrêté, en démarrage, ou adresse/CORS incorrects`);
   }
-  return r.json() as Promise<T>;
+  // Le corps est lu en texte d'abord : une réponse vide ou HTML ne doit jamais casser l'interface
+  const text = await r.text();
+  let data: unknown = null;
+  if (text) {
+    try { data = JSON.parse(text); }
+    catch {
+      throw new Error(`Réponse non JSON de ${url} (HTTP ${r.status}) : vérifier VITE_API_URL, ` +
+                      `la requête a peut-être atteint le site statique au lieu de l'API`);
+    }
+  }
+  if (!r.ok) {
+    const detail = (data as { detail?: unknown } | null)?.detail ?? r.statusText;
+    throw new Error(`HTTP ${r.status} : ${typeof detail === "string" ? detail : JSON.stringify(detail)}`);
+  }
+  if (data === null) throw new Error(`Réponse vide de ${url} (HTTP ${r.status}) : API en redémarrage ou interrompue`);
+  return data as T;
 }
 
 const post = <T>(path: string, body: unknown) =>

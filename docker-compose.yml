@@ -40,7 +40,7 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-fpl}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-fpl}
-      QDRANT_URL: http://qdrant:6333
+      QDRANT_URL: ${QDRANT_URL_DOCKER:-http://qdrant:6333}
       REFERENCE_DB: /app/var/reference.duckdb
       CORS_ORIGINS: http://localhost:8080
     volumes:
@@ -81,7 +81,7 @@ services:
     build: *api-build
     env_file: .env
     environment:
-      QDRANT_URL: http://qdrant:6333
+      QDRANT_URL: ${QDRANT_URL_DOCKER:-http://qdrant:6333}
     volumes:
       - appvar:/app/var
       - ./backend/data:/app/data:ro

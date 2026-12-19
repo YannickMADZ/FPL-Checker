@@ -22,7 +22,12 @@ class Encoded:
 
 class BgeM3Embedder:
     def __init__(self, model_name: str):
-        from FlagEmbedding import BGEM3FlagModel  # dépendance lourde, chargée à la demande
+        try:
+            from FlagEmbedding import BGEM3FlagModel  # dépendance lourde, chargée à la demande
+        except ModuleNotFoundError as e:
+            raise SystemExit(
+                "FlagEmbedding absent : l'image a été construite sans INSTALL_RAG=true. Reconstruire avec "
+                "« docker compose build --no-cache --build-arg INSTALL_RAG=true api ».") from e
         self.model = BGEM3FlagModel(model_name, use_fp16=False)
 
     def encode(self, texts: list[str], batch_size: int = 8) -> list[Encoded]:

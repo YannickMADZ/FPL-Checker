@@ -80,7 +80,7 @@ export function FlightPlanForm({ operator, initial, planId, onSubmitted }: Props
         const r = await api.validate(fp);
         if (id === reqId.current) { setResult(r); setError(null); }
       } catch (e) {
-        if (id === reqId.current) setError((e as Error).message);
+        if (id === reqId.current) { setResult(null); setError((e as Error).message); }
       } finally { if (id === reqId.current) setChecking(false); }
     }, 600);
     return () => clearTimeout(t);
@@ -169,7 +169,9 @@ export function FlightPlanForm({ operator, initial, planId, onSubmitted }: Props
     <aside className="side">
       <div className="side-block">
         <div className="muted small">Statut du contrôle automatique {checking && "· contrôle…"}</div>
-        <div className={`control ${status}`}>{CONTROL_LABEL[status]}</div>
+        {result && !error
+          ? <div className={`control ${status}`}>{CONTROL_LABEL[status]}</div>
+          : <div className="control erreurs">{error ? "Contrôle impossible" : "Contrôle en attente"}</div>}
         <div className="muted small">Ce statut n'est pas une décision : seul l'agent AIM approuve.</div>
         {counts && (
           <ul className="counts">
@@ -189,7 +191,7 @@ export function FlightPlanForm({ operator, initial, planId, onSubmitted }: Props
           {others.map((f) => <FindingCard key={f.id} finding={f} mode="operator" onApply={(i) => apply(f, i)} />)}
         </div>
       )}
-      {error && <p className="warn">{error}</p>}
+      {error && <p className="warn">{error} — le contrôle reprendra à la prochaine modification.</p>}
     </aside>
   );
 

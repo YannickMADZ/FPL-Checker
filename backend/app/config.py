@@ -33,6 +33,12 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-haiku-5-5"
 
+    @field_validator("qdrant_url", "qdrant_api_key", "anthropic_api_key", "qdrant_host", mode="before")
+    @classmethod
+    def _strip(cls, v):
+        """Espaces de copier-coller retirés aux extrémités ; un espace INTERNE reste une erreur visible."""
+        return v.strip() if isinstance(v, str) else v
+
     @field_validator("database_url")
     @classmethod
     def _sqlalchemy_url(cls, v: str) -> str:

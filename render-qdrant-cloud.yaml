@@ -1,0 +1,65 @@
+# Blueprint Render avec QDRANT CLOUD (RAG activé) : API + frontend statique + PostgreSQL.
+# Pas de service Qdrant sur Render : l'index est dans Qdrant Cloud.
+# Au premier démarrage, l'API indexe les documents si l'index est absent (RAG_AUTO_INGEST=true).
+#
+# Utilisation : dans Render, Blueprint -> Settings -> « Blueprint Path » = render-qdrant-cloud.yaml,
+# puis « Manual Sync ». Les valeurs « sync: false » (secrets) se saisissent dans le tableau de bord Render,
+# jamais dans ce fichier.
+databases:
+  - name: fpl-db
+    databaseName: fpl
+    user: fpl
+    # plan : choisir une offre payante pour conserver les données (voir render.com/pricing)
+
+services:
+  # --- API FastAPI (sans modèles locaux) -------------------------------------------------
+  - type: web
+    name: fpl-api
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    plan: 2c-4g                    # bge-m3 + reranker en mémoire : 4 Go conseillés
+    envVars:
+      - key: DATABASE_URL          # converti automatiquement en postgresql+psycopg://
+        fromDatabase:
+          name: fpl-db
+          property: connectionString
+      - key: APP_ENV
+        value: prod
+      - key: CORS_ORIGINS          # adresse publique du frontend, ex. https://fpl.mondomaine.com
+        sync: false
+      - key: UVICORN_WORKERS       # un seul processus : les modèles ne sont chargés qu'une fois
+        value: "1"
+      - key: INSTALL_RAG           # transmis au build Docker : installe bge-m3 et le reranker
+        value: "true"
+      - key: RAG_ENABLED
+        value: "true"
+      - key: RAG_AUTO_INGEST       # indexe au démarrage si l'index n'existe pas encore
+        value: "true"
+      - key: QDRANT_URL            # https://<cluster>.cloud.qdrant.io:6333
+        sync: false
+      - key: QDRANT_API_KEY        # secret : saisi dans Render
+        sync: false
+      - key: QDRANT_COLLECTION
+        value: aviation_docs
+      - key: ANTHROPIC_API_KEY     # secret ; vide = passage officiel sans reformulation
+        sync: false
+      - key: ANTHROPIC_MODEL
+        value: claude-haiku-5-5
+
+  # --- Frontend React (site statique) ---------------------------------------------------
+  - type: web
+    name: fpl-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./dist
+    routes:
+      - type: rewrite              # application monopage
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_URL          # adresse publique de l'API, ex. https://fpl-api.onrender.com
+        sync: false
