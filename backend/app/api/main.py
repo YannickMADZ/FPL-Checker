@@ -208,6 +208,14 @@ def help_case(case: str):
     return get_explainer().help(case)
 
 
+@app.post("/findings/explain")
+def explain_finding(f: Finding):
+    """Explication documentée d'UNE anomalie (RAG si activé), demandée par l'interface au clic.
+    Sans preuve documentaire, le texte se termine par « À vérifier par l'agent AIM »."""
+    explainer = get_explainer()
+    return {"explanation": explainer.explain(f), "engine": explainer.name}
+
+
 # --------------------------------------------------------------------------- contrôle
 @app.post("/flight-plans/validate", response_model=ValidationResult)
 def validate(fp: FlightPlan):

@@ -380,6 +380,10 @@ Le catalogue intégré contient exactement les 47 règles du PDF « Moteur de r�
 
 Les durées HHMM (case 16, E/, EET/, DLE/) utilisent le composant `DurationInput` : champs HH et MM ou saisie guidée (« 1h30 », « 1:30 », « 01 30 », « 0130 », « 130 »), saisies ambiguës à confirmer, minutes ≥ 60 signalées avec une proposition à valider.
 
+### Explications documentées à la demande (22/12/2026)
+
+Le contrôle en direct (`/flight-plans/validate`) n'appelle plus le RAG : il joint l'explication du catalogue et répond en quelques millisecondes. L'explication documentée (Qdrant + bge-m3 + reranker + Claude) est calculée anomalie par anomalie, au clic sur « Explication documentée », via `POST /findings/explain`.
+
 ## 12. Limites connues et suites
 
 - **Authentification** : non incluse. L'opérateur et l'agent se nomment dans l'interface. À ajouter avant la production, avec des rôles (opérateur, agent, administrateur des référentiels).

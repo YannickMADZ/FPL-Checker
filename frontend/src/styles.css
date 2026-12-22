@@ -201,3 +201,4 @@ code { font-family: ui-monospace, "Cascadia Mono", monospace; }
 .count-badge.bloquant { background: var(--err); color: #fff; }
 .count-badge.avertissement { background: var(--warn-bg); color: var(--warn); }
 .count-badge.a_verifier { background: var(--cyan-soft); color: #00728a; }
+.finding-expl.doc { border-top: 0; background: #fff; border-left: 3px solid var(--gold); padding: .4rem .6rem; border-radius: 0 4px 4px 0; }

@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 
 from ..rules import Change, Finding, RuleContext, apply_changes, run_rules
 from ..schema import FlightPlan
-from .explanations import get_explainer
+from .explanations import StaticExplainer, get_explainer  # noqa: F401
 
 REFERENCE_KINDS = {"AERODROME_INCONNU": "aerodrome", "TYPE_INCONNU": "type", "EXPLOITANT_INCONNU": "exploitant"}
 
@@ -39,11 +39,15 @@ def utcnow() -> datetime:
 
 
 def evaluate(fp: FlightPlan, received_at: datetime | None = None) -> tuple[list[Finding], str]:
-    """Contrôle complet. `received_at` (UTC) = heure de réception ; maintenant par défaut."""
+    """Contrôle complet. `received_at` (UTC) = heure de réception ; maintenant par défaut.
+
+    Les explications jointes ici sont celles du catalogue (instantanées). L'explication documentée
+    (RAG : bge-m3 + reranker + Claude, plusieurs secondes par anomalie) est calculée À LA DEMANDE,
+    anomalie par anomalie (POST /findings/explain) : le contrôle en direct reste immédiat."""
     findings = run_rules(fp, get_repo(), RuleContext(received_at=received_at or utcnow()))
-    explainer = get_explainer()
+    static = StaticExplainer()
     for f in findings:
-        f.explanation = explainer.explain(f)
+        f.explanation = static.explain(f)
     return findings, to_fpl_message(fp)
 
 

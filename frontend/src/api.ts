@@ -1,4 +1,5 @@
 import type {
+  Finding,
   RuleSettings, RuleSummary,
   Aerodrome, AircraftType, FlightPlan, Operator, PlanSummary, PlanView, ValidationResult,
 } from "./types";
@@ -78,5 +79,7 @@ export const api = {
   rules: () => call<RuleSummary[]>("/rules"),
   firs: () => call<string[]>("/ref/firs"),
   ruleSettings: () => call<RuleSettings>("/rules/settings"),
+  /** Explication documentée d'une anomalie (RAG), calculée à la demande : quelques secondes. */
+  explain: (f: Finding) => post<{ explanation: string; engine: string }>("/findings/explain", f),
   help: (caseNo: string) => call<{ case: string; passages: { section: string; page: number; text: string; title: string }[]; rules: { code: string; explanation: string; source: string }[] }>(`/help/${caseNo}`),
 };

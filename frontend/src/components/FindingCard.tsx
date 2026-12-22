@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { api } from "../api";
 import type { Finding } from "../types";
 import { NATURE_LABEL, SEVERITY_LABEL } from "../types";
 
@@ -23,6 +24,12 @@ export function FindingCard({ finding: f, mode, busy, onApply, onModify, onRejec
   const [arbReason, setArbReason] = useState("");
   const [arbRef, setArbRef] = useState("");
   const kept = f.status === "conserve" || f.status === "arbitre";
+  const [doc, setDoc] = useState<{ text?: string; loading?: boolean; error?: string }>({});
+  const loadDoc = async () => {
+    setDoc({ loading: true });
+    try { setDoc({ text: (await api.explain(f)).explanation }); }
+    catch (e) { setDoc({ error: (e as Error).message }); }
+  };
   const blocking = f.severity === "bloquant";
 
   return (
@@ -41,6 +48,14 @@ export function FindingCard({ finding: f, mode, busy, onApply, onModify, onRejec
         <dt>Référence</dt><dd>{f.source}</dd>
       </dl>
       {f.explanation && <div className="finding-expl">{f.explanation}</div>}
+      <div className="finding-doc">
+        {!doc.text && !doc.loading && (
+          <button type="button" className="link small" onClick={loadDoc}>Explication documentée (textes officiels)</button>
+        )}
+        {doc.loading && <span className="muted small">Recherche dans les documents… (quelques secondes)</span>}
+        {doc.text && <div className="finding-expl doc"><b>Selon les documents :</b> {doc.text}</div>}
+        {doc.error && <span className="small warn">Explication indisponible : {doc.error}</span>}
+      </div>
       {kept && f.kept_reason && <div className="small">Motif de l'agent : {f.kept_reason}</div>}
       {f.kept_reference && <div className="small">Pièce justificative : {f.kept_reference}</div>}
 

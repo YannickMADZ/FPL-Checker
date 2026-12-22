@@ -167,3 +167,22 @@ def test_arbitration_is_reserved_to_blocking(client):
     url = f"/flight-plans/{p['id']}/findings/{p['findings'][0]['id']}/decision"
     r = client.post(url, json={"agent": "ag1", "decision": "arbitre", "reason": "x", "reference": "y"})
     assert r.status_code == 409
+
+
+def test_live_validation_never_calls_the_rag(client, monkeypatch):
+    """Le contrôle en direct doit rester instantané : aucune explication documentée n'y est calculée."""
+    import app.services.explanations as ex
+
+    def boom():
+        raise AssertionError("get_explainer appelé pendant /flight-plans/validate")
+    monkeypatch.setattr("app.services.workflow.get_explainer", boom, raising=False)
+    r = client.post("/flight-plans/validate", json=client.post("/fpl-message/parse", json={"message": MSG}).json())
+    assert r.status_code == 200 and r.json()["findings"][0]["explanation"]
+    assert ex  # module importé
+
+
+def test_explain_endpoint_returns_one_explanation(client):
+    fp = client.post("/fpl-message/parse", json={"message": MSG}).json()
+    f = client.post("/flight-plans/validate", json=fp).json()["findings"][0]
+    r = client.post("/findings/explain", json=f)
+    assert r.status_code == 200 and r.json()["explanation"] and r.json()["engine"] in ("statique", "rag")
