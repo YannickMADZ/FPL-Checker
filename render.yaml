@@ -1,6 +1,9 @@
 # Blueprint Render : API (Docker, RAG local) + Qdrant (service privé) + frontend statique + PostgreSQL.
-# Render -> New -> Blueprint -> choisir ce dépôt. Les valeurs « sync: false » sont demandées
+# Render -> New -> Blueprint -> choisir ce dépôt. Les valeurs « sync: false » (secrets) sont demandées
 # dans le tableau de bord à la création.
+# Adresses publiques de ce déploiement : API https://fpl-api-jonr.onrender.com,
+# frontend https://fpl-frontend-q7ee.onrender.com. Pour un autre déploiement, adapter
+# VITE_API_URL et CORS_ORIGINS ci-dessous.
 databases:
   - name: fpl-db
     databaseName: fpl
@@ -37,8 +40,8 @@ services:
           property: connectionString
       - key: APP_ENV
         value: prod
-      - key: CORS_ORIGINS          # adresse publique du frontend, ex. https://fpl.mondomaine.com
-        sync: false
+      - key: CORS_ORIGINS          # adresse publique du frontend (pas un secret : fixée ici)
+        value: https://fpl-frontend-q7ee.onrender.com
       - key: UVICORN_WORKERS       # 1 seul processus : les modèles ne sont chargés qu'une fois
         value: "1"
       - key: INSTALL_RAG           # transmis au build Docker : installe et télécharge les modèles
@@ -71,5 +74,5 @@ services:
         source: /*
         destination: /index.html
     envVars:
-      - key: VITE_API_URL          # adresse publique de l'API, ex. https://fpl-api.onrender.com
-        sync: false
+      - key: VITE_API_URL          # adresse publique de l'API, intégrée AU BUILD du frontend
+        value: https://fpl-api-jonr.onrender.com
